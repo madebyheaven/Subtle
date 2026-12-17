@@ -1,0 +1,8 @@
+/target/
+/Subtle.ini
+/engine/settings.json
+/Subtle.exe
+*.log
+.vscode/
+.idea/
+.DS_Store
