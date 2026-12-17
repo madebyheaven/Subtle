@@ -1,4 +1,16 @@
-# Subtle 0.5 · Windows 11 x64 preview
+# Subtle 0.12 · Windows 11 x64 preview
+
+## Hover glow
+
+Use Hover glow under Taskbar or Hidden icons popup to adjust each highlight independently. The defaults are 40% and 55%. At 0% Windows keeps its native hover behavior. The added highlight follows the pointer within recognized buttons and uses a darker tint on very bright surfaces. The settings preview illustrates both strengths. The sliders work with Clear enabled.
+
+Subtle uses Windows control bounds and UI Automation to identify taskbar buttons, and checks for visible icons on the popup grid. Some custom layouts or controls without accessible bounds may skip the effect. The click-through highlight does not enlarge the clickable area of clipped icons. Move away from a button to dismiss the highlight. Test results in Wine used a simulated taskbar button and popup, not the Windows 11 XAML taskbar.
+
+## Opacity and border width
+
+Turn off Taskbar Clear to adjust Opacity from 0% to 100%. In Hidden icons popup, turn off Clear and enable Fill to adjust Fill opacity independently. At 0% the background disappears. At 100% the chosen color is opaque. The sliders leave the icons and clock alone. Clear preserves the last slider positions.
+
+Enable Border to set the stroke width from 1 to 8 physical pixels. This works even with popup Clear enabled. Drag the slider or use the arrow keys for single steps. Reset style restores 100% taskbar opacity, 81% fill opacity and a 2 px border along with the default switches and colors. Older settings files use those slider defaults and keep their existing switches and colors.
 
 ## Automatic appearance
 
@@ -15,12 +27,16 @@ Choose Exit Subtle in the old copy. Extract this release over the same folder to
 1. Extract the entire ZIP to a writable folder you'll keep, such as a folder in Documents. Keep the engine folder beside Subtle.exe.
 2. Close any existing TranslucentTB instance and other taskbar stylers. Run Subtle.exe. A regular user account is sufficient. The build is unsigned.
 3. Turn on Clear to remove the full-width taskbar background. Turn it off to restore the saved color. Click the enabled color swatch to pick a new color or enter a hex code. Clear is on by default for new users.
-4. Open the arrow next to the status icons to see the hidden apps. Border and Fill apply only to that popup. With both off, the popup keeps its Windows appearance. Clear affects only the taskbar. The settings preview is illustrative.
+4. Open the arrow next to the status icons to see the hidden apps. In Hidden icons popup, Border draws a stroke just inside the panel edge. Clear removes the background between icons and temporarily disables Fill. Turn Clear off to use your saved Fill setting. Turn all three off for the native popup. The two Clear switches work independently.
 5. Changes save immediately. Close settings with X to keep Subtle running in the tray. Update is disabled in this version. Click the icon to reopen settings, or right-click for settings and Exit. Windows may put the icon in the overflow menu. Reset style keeps your startup preference.
 
 ## Startup and removal
 
-Run on startup is opt-in. It writes a quoted path and --tray to the current user's Software\Microsoft\Windows\CurrentVersion\Run entry named Subtle. This starts at sign-in without a settings window. Turn it off before moving or deleting the folder. Re-enable it from the new location after moving. No service or scheduled task is installed.
+Open Subtle.exe from its permanent folder. If Subtle finds a matching older Run entry, choose Yes to migrate it. Choosing No keeps the old entry. Otherwise turn on Run on startup. If Windows denies access, exit Subtle and run it as administrator once under the same account to enable startup.
+
+Like G-Helper, Subtle registers a per-user task in Task Scheduler Library named Subtle_ followed by your Windows security identifier. It runs Subtle.exe --tray one second after sign-in or console reconnection, including on battery. It runs with normal user privileges and waits up to a minute for the taskbar. There is no service or stored password. The scheduled task may not appear under Startup apps. Turn off Run on startup before moving or removing the folder. Enable it again from the new location.
+
+To verify, sign out and back in and check the hidden icons popup for Subtle. If missing, open Task Scheduler and check the task's last run result, enabled state and executable path. If you used an older version from another folder, disable that copy's startup entry before upgrading.
 
 Exit Subtle closes the helper and removes the custom surfaces. If a crash leaves the bundled TranslucentTB running, end that copy through Task Manager before reopening. Restart Windows Explorer from Task Manager if the appearance does not reset. Subtle.ini and engine/settings.json are local generated files. Subtle rewrites the helper settings.
 
@@ -28,17 +44,19 @@ Exit Subtle closes the helper and removes the custom surfaces. If a crash leaves
 
 The settings window uses the supplied CPUI dev framework, with Inter fonts. A separate Subtle.exe --settings process runs only while settings are open, freeing its renderer and fonts on close. See licenses for acknowledgments. The Win32 tray icon and its system menu stay available. The separate TranslucentTB process handles the XAML taskbar through its Explorer integration. It uses the Windows packages Microsoft.VCLibs.140.00 x64 (14.0.33519.0 or later) and Microsoft.UI.Xaml.2.8 x64 (8.2501.31001.0 or later). If the helper reports a missing package, update the Microsoft Store frameworks. The application does not download prerequisites.
 
-Subtle leaves status text and icons under Windows control. Changing the popup style does not rewrite taskbar appearance. After the background changes, Subtle requests a repaint from Explorer. Foreground contrast still depends on Windows theme and wallpaper.
+Subtle reads Windows mode automatically and never changes it. The previous Windows dark mode switch has been removed. If you used it, your existing Windows selection stays in effect. Explorer supplies the native white clock and status icons in dark mode and dark icons in light mode. Subtle requests a repaint after theme and taskbar changes and Explorer restarts. To choose the Windows mode independently of app colors, use Settings → Personalization → Colors → Custom → Choose your default Windows mode.
 
-A click-through layer supplies the popup border and translucent fill. Subtle uses Windows UI Automation to locate app icons and leaves their original backgrounds visible in small cutouts. If icon positions are unavailable, a standard grid is used and empty slots may be visible. If neither method works, Subtle skips the fill to avoid obscuring icons. Modified Explorer layouts may affect positioning.
+Subtle retains the prepared popup layer and icon shapes in memory when Explorer hides and reuses a popup. Where supported, a layered child window follows the popup automatically. A separate layer handles unsupported hosts and the border in Clear mode. Clear and translucent Fill keep the host clipped to the native icons. The separate Fill layer can temporarily apply the same clipping while the tray is hidden to suppress gray on reopening. Turning the styles off or exiting normally restores the original region. If an unexpected exit leaves the tray clipped, restart Windows Explorer in Task Manager.
 
-The x64 release was cross-compiled and the settings lifecycle was smoke-tested under Wine with a simulated popup, status strip and stand-in helper. The status strip was pixel-identical across all four popup styles. The reported hover issue could not be reproduced against real Explorer here. Actual Windows 11 26H2, Explorer integration, the live notification icon, logon launch and RAM use remain unverified. To assess idle use, close settings and check both Subtle and TranslucentTB in Task Manager. Try opening Start, maximizing a window and restarting Explorer to check restoration. Verify Exit returns the normal taskbar.
+To identify icons, Subtle samples the visible popup area when building a mask. No screenshots are saved or sent. On first use, after layout changes or when Explorer replaces the popup, the Windows background may appear briefly. The fallback fill can follow the icons by a few milliseconds. Unreported icon changes can leave a stale mask. If an icon looks wrong, switch off Clear and Fill and reopen the popup before re-enabling the style. Clicks in transparent gaps may pass through.
+
+The x64 build was cross-compiled and tested in Wine with a simulated popup, status strip and stand-in helper. The simulation covered stroke placement, transparency, restoring the popup and changing themes. It cannot verify Windows foreground contrast or hover behavior. Actual Windows 11 26H2, Explorer integration, the live notification icon, logon launch and RAM use remain unverified. To assess idle use, close settings and check both Subtle and TranslucentTB in Task Manager. Try opening Start, maximizing a window and restarting Explorer to check restoration. Verify Exit returns the normal taskbar.
 
 ## Sources
 
 Subtle is written in Rust using windows-sys. G-Helper informed the portable tray workflow. The icon is a vector interpretation of the supplied Quiet Whisper Mark.
 
-The engine folder contains the unmodified files from TranslucentTB 2026.4 portable x64 by the TranslucentTB contributors, licensed under GPLv3. See engine/LICENSE.md. The companion Subtle-0.5-source.zip includes TranslucentTB-2026.4-source.zip with its corresponding upstream sources.
+The engine folder contains the unmodified files from TranslucentTB 2026.4 portable x64 by the TranslucentTB contributors, licensed under GPLv3. See engine/LICENSE.md. The companion Subtle-0.12-source.zip includes TranslucentTB-2026.4-source.zip with its corresponding upstream sources.
 
 - https://github.com/TranslucentTB/TranslucentTB/releases/tag/2026.4
 - https://github.com/TranslucentTB/TranslucentTB/tree/2026.4

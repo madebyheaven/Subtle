@@ -34,9 +34,6 @@ thread_local! {
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
 }
-fn bgr(rgb: u32) -> u32 {
-    rgb.swap_bytes() >> 8
-}
 unsafe fn warn(s: &str) {
     MessageBoxW(NIL, wide(s).as_ptr(), w!("Subtle"), MB_ICONWARNING);
 }
@@ -70,7 +67,7 @@ fn startup_value() -> Vec<u16> {
     v.extend(wide("\" --tray"));
     v
 }
-unsafe fn startup() -> bool {
+unsafe fn legacy_startup() -> bool {
     let expected = startup_value();
     let mut actual = vec![0u16; expected.len()];
     let mut size = (actual.len() * 2) as u32;
@@ -85,25 +82,10 @@ unsafe fn startup() -> bool {
     ) == 0
         && actual == expected
 }
-unsafe fn set_startup(on: bool) {
-    let v = startup_value();
-    let result = if on {
-        RegSetKeyValueW(
-            HKEY_CURRENT_USER,
-            RUN,
-            w!("Subtle"),
-            REG_SZ,
-            v.as_ptr().cast(),
-            (v.len() * 2) as _,
-        )
-    } else {
-        RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN, w!("Subtle"))
-    };
-    if result != 0 {
-        warn("Windows could not update the startup entry.")
-    }
-}
+mod scheduler;
+use scheduler::{set_startup, startup};
 
+mod hover;
 mod popup;
 use popup::{layer_proc, layout};
 
@@ -129,17 +111,13 @@ unsafe fn apply(s: Style) {
         SetTimer(MAIN.get(), 4, 650, None);
     }
     STYLE.set(s);
+    hover::reset();
+    popup::sync_watchdog();
     if fs::write("Subtle.ini", s.encode()).is_err() {
         warn("Could not save Subtle.ini. Extract the folder to a writable location.")
     }
     layout();
 }
-unsafe fn fill(dc: HDC, r: RECT, color: u32) {
-    let b = CreateSolidBrush(bgr(color));
-    FillRect(dc, &r, b);
-    DeleteObject(b);
-}
-
 mod settings;
 // Drop the entire CPUI event loop and all font/render caches when settings close.
 unsafe fn settings_window() -> Win {
@@ -228,20 +206,40 @@ unsafe extern "system" fn controller(h: Win, m: u32, a: usize, b: isize) -> isiz
             }
             _ => {}
         },
+        WM_TIMER if a == 6 => popup::verify(),
+        WM_TIMER if a == 5 => {
+            if STYLE.get().has_tray() {
+                popup::check_visibility();
+            }
+            hover::tick();
+        }
         WM_TIMER if a == 4 => {
             KillTimer(h, 4);
             refresh_status();
         }
         WM_TIMER if a == 3 => {
             KillTimer(h, 3);
-            layout();
+            popup::opening();
         }
         WM_TIMER if a == 2 => {
             if notify(NIM_ADD) || notify(NIM_MODIFY) {
                 KillTimer(h, 2);
             }
         }
-        WM_TIMER | WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
+        WM_THEMECHANGED | WM_DISPLAYCHANGE => {
+            popup::invalidate();
+            SetTimer(h, 4, 650, None);
+            return DefWindowProcW(h, m, a, b);
+        }
+        WM_SETTINGCHANGE => {
+            // Let Explorer finish applying its foreground before repainting.
+            SetTimer(h, 4, 650, None);
+            if STYLE.get().has_tray() {
+                layout();
+            }
+            return DefWindowProcW(h, m, a, b);
+        }
+        WM_TIMER => {
             if STYLE.get().has_tray() {
                 layout()
             }
@@ -252,6 +250,7 @@ unsafe extern "system" fn controller(h: Win, m: u32, a: usize, b: isize) -> isiz
         _ if m != 0 && m == RESTART.get() => {
             popup::watch();
             SetTimer(h, 2, 500, None);
+            SetTimer(h, 4, 1800, None);
             layout();
         }
         _ => return DefWindowProcW(h, m, a, b),
@@ -269,7 +268,12 @@ pub unsafe fn run() {
             .ok()
             .and_then(|t| Style::parse(&t))
             .unwrap_or_default();
-        if let Err(e) = settings::show(prev, s, startup()) {
+        let mut enabled = scheduler::scheduled();
+        if legacy_startup() && !enabled && MessageBoxW(NIL, w!("Switch your previous Run on startup entry to Windows Task Scheduler? Choose No to keep the old entry unchanged."), w!("Subtle startup"), MB_YESNO | MB_ICONQUESTION) == IDYES {
+            set_startup(true);
+            enabled = startup();
+        }
+        if let Err(e) = settings::show(prev, s, enabled || legacy_startup()) {
             warn(&format!("CPUI could not open settings. {e}"))
         }
         return;
@@ -279,6 +283,18 @@ pub unsafe fn run() {
             PostMessageW(prev, OPEN, 0, 0);
         }
         return;
+    }
+    // A logon trigger can fire before Explorer creates the taskbar.
+    if silent {
+        for _ in 0..120 {
+            if !FindWindowW(w!("Shell_TrayWnd"), null()).is_null() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+        if !FindWindowW(CLASS, null()).is_null() {
+            return;
+        }
     }
     if !helper_window().is_null() {
         warn("Exit the running copy of TranslucentTB before opening Subtle.");
@@ -337,6 +353,7 @@ pub unsafe fn run() {
         SetTimer(h, 2, 1000, None);
     }
     popup::watch();
+    popup::sync_watchdog();
     SetTimer(h, 4, 1800, None);
     SetTimer(h, 1, 1000, None);
     if !silent {
@@ -360,6 +377,7 @@ pub unsafe fn run() {
     if !win.is_null() {
         PostMessageW(win, WM_CLOSE, 0, 0);
     }
+    hover::stop();
     popup::stop();
     notify(NIM_DELETE);
     STYLE.set(Style::default());

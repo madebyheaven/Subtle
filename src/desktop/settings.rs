@@ -13,7 +13,7 @@ struct Settings {
 pub fn show(owner: Win, style: Style, launch: bool) -> Result<(), cpui::Error> {
     let options = Options::new("Subtle settings")
         .appearance(Appearance::System)
-        .size(470, 566)
+        .size(470, 688)
         .centered()
         .resizable(false)
         .font(FontSpec::Bytes(include_bytes!(
@@ -37,13 +37,25 @@ fn picker(ui: &mut Ui<'_>, s: &mut Style, index: usize, label: &str) {
     if ui
         .color_picker(&mut color)
         .aria_label(label)
-        .disabled(index == 0 && s.clear())
+        .disabled((index == 0 && s.clear()) || (index == 2 && s.popup_clear))
         .changed()
     {
         let channel = |v: f32| (v * 255.).round() as u32;
         s.rgb[index] = (channel(color.r) << 16) | (channel(color.g) << 8) | channel(color.b);
         s.on[index] = true;
     }
+}
+fn slider(ui: &mut Ui<'_>, label: &str, value: &mut u8, px: bool, disabled: bool) {
+    ui.row().w_fill().gap(12).children(|ui| {
+        ui.text(label).muted().w(105);
+        let range = if px { 1..=8 } else { 0..=100 };
+        ui.slider(value, range)
+            .aria_label(label)
+            .disabled(disabled)
+            .w(216);
+        ui.spacer();
+        ui.text(format!("{}{}", value, if px { " px" } else { "%" }));
+    });
 }
 fn preview(ui: &mut Ui<'_>, s: Style) {
     ui.canvas(Sizing::FILL, 134).paint(move |p| {
@@ -79,7 +91,7 @@ fn preview(ui: &mut Ui<'_>, s: Style) {
             p.rounded(
                 Rect::new(0., h - 40., w, 40.),
                 [0., 0., 12., 12.],
-                c(s.rgb[0]),
+                c(s.rgb[0]).alpha(s.task_opacity as f32 / 100.),
             );
         }
         for i in 0..4 {
@@ -98,26 +110,46 @@ fn preview(ui: &mut Ui<'_>, s: Style) {
             .enumerate()
         {
             let x = 136. + i as f32 * 33.;
+            if i == 1 {
+                p.rounded(
+                    Rect::new(x - 6., h - 35., 30., 30.),
+                    6.,
+                    c(0xffffff).alpha(s.task_hover as f32 * 0.0035),
+                );
+            }
             p.rounded(Rect::new(x, h - 29., 18., 18.), 5., c(*color));
         }
         let l = w - 101.;
         // The sample flyout floats above the chevron. The status row stays separate.
         let x = w - 154.;
         let y = h - 123.;
-        if s.on[1] {
-            p.rounded(Rect::new(x - 2., y - 2., 146., 76.), 11., c(s.rgb[1]));
-        }
-        p.rounded(
-            Rect::new(x, y, 142., 72.),
-            9.,
-            if s.on[2] {
-                c(s.rgb[2])
+        if !s.popup_clear {
+            let bg = if s.popup_fill() {
+                c(s.rgb[2]).alpha(s.fill_opacity as f32 / 100.)
             } else if p.theme().is_dark() {
                 c(0x282a30)
             } else {
                 c(0xf4f4f7)
-            },
-        );
+            };
+            p.rounded(Rect::new(x, y, 142., 72.), 9., bg);
+        }
+        if s.on[1] {
+            let line = s.border_px as f32;
+            let inset = line / 2.;
+            let mut outline = cpui::Path::new();
+            outline
+                .move_to(x + 9., y + inset)
+                .line_to(x + 133., y + inset)
+                .quad_to(x + 142. - inset, y + inset, x + 142. - inset, y + 9.)
+                .line_to(x + 142. - inset, y + 63.)
+                .quad_to(x + 142. - inset, y + 72. - inset, x + 133., y + 72. - inset)
+                .line_to(x + 9., y + 72. - inset)
+                .quad_to(x + inset, y + 72. - inset, x + inset, y + 63.)
+                .line_to(x + inset, y + 9.)
+                .quad_to(x + inset, y + inset, x + 9., y + inset)
+                .close();
+            p.stroke_path(&outline, cpui::StrokeStyle::new(line), c(s.rgb[1]));
+        }
         for (i, color) in [
             0x68d7ff, 0x73e499, 0xf7f5e9, 0xac89ed, 0x88cb69, 0xf29176, 0x6399ed,
         ]
@@ -126,6 +158,13 @@ fn preview(ui: &mut Ui<'_>, s: Style) {
         {
             let a = x + 12. + (i % 5) as f32 * 26.;
             let b = y + 15. + (i / 5) as f32 * 27.;
+            if i == 2 {
+                p.rounded(
+                    Rect::new(a - 5., b - 5., 24., 24.),
+                    5.,
+                    c(0xffffff).alpha(s.popup_hover as f32 * 0.0035),
+                );
+            }
             p.rounded(
                 Rect::new(a, b, 14., 14.),
                 if i % 2 == 0 { 7. } else { 3. },
@@ -133,11 +172,10 @@ fn preview(ui: &mut Ui<'_>, s: Style) {
             );
             p.line((a + 4., b + 9.), (a + 10., b + 5.), 2., c(0x273647));
         }
-        let bg = if s.clear() { 0x223b53 } else { s.rgb[0] };
-        let ink = if ((bg >> 8) & 255) > 150 {
-            c(0x172335)
-        } else {
+        let ink = if p.theme().is_dark() {
             c(0xffffff)
+        } else {
+            c(0x0a0b0d)
         };
         p.line((l + 10., h - 18.), (l + 14., h - 22.), 1.5, ink);
         p.line((l + 14., h - 22.), (l + 18., h - 18.), 1.5, ink);
@@ -162,7 +200,7 @@ impl App for Settings {
         ui.column().fill().p(20).gap(11).children(|ui| {
             ui.title("Subtle");
             preview(ui, *s);
-            ui.card().w_fill().gap(10).children(|ui| {
+            ui.card().w_fill().gap(7).children(|ui| {
                 ui.row().w_fill().children(|ui| {
                     ui.heading("Taskbar");
                     ui.spacer();
@@ -180,18 +218,33 @@ impl App for Settings {
                     ui.spacer();
                     picker(ui, s, 0, "Taskbar color");
                 });
+                let clear = s.clear();
+                slider(ui, "Opacity", &mut s.task_opacity, false, clear);
+                slider(ui, "Hover glow", &mut s.task_hover, false, false);
             });
-            ui.card().w_fill().gap(10).children(|ui| {
-                ui.heading("Hidden icons popup");
+            ui.card().w_fill().gap(7).children(|ui| {
+                ui.row().w_fill().children(|ui| {
+                    ui.heading("Hidden icons popup");
+                    ui.spacer();
+                    ui.switch(&mut s.popup_clear, "Clear");
+                });
                 for (i, name) in [(1, "Border"), (2, "Fill")] {
                     ui.key(i, |ui| {
                         ui.row().w_fill().children(|ui| {
-                            ui.switch(&mut s.on[i], name);
+                            ui.switch(&mut s.on[i], name)
+                                .disabled(i == 2 && s.popup_clear);
                             ui.spacer();
                             picker(ui, s, i, name);
                         });
+                        if i == 1 {
+                            slider(ui, "Border width", &mut s.border_px, true, !s.on[1]);
+                        } else {
+                            let disabled = !s.popup_fill();
+                            slider(ui, "Fill opacity", &mut s.fill_opacity, false, disabled);
+                        }
                     });
                 }
+                slider(ui, "Hover glow", &mut s.popup_hover, false, false);
             });
             ui.row().w_fill().children(|ui| {
                 if ui.checkbox(&mut self.launch, "Run on startup").changed() {
