@@ -1,4 +1,4 @@
-# Subtle 0.13.2 · Windows 11 x64 preview
+# Subtle 0.13.3 · Windows 11 x64 preview
 
 On shorter displays the preview and styling controls scroll together. Run on startup, Reset style, Exit Subtle and Update remain visible. The popup also refreshes its highlight when it reopens under a stationary pointer.
 
@@ -38,6 +38,8 @@ Choose Exit Subtle in the old copy. Extract this release over the same folder to
 
 Choose **Remove Subtle** to review the installation folder, files, startup entries and empty folders. Nothing is deleted until you choose **Remove permanently**. Cancel returns to settings. Close programs using the files first. Deletion bypasses the Recycle Bin.
 
+The removal report follows the Windows theme. Select **Needs review** for errors and unverified startup entries, **Kept** for protected or intentionally skipped items, or **Removed** for successful deletions. **Copy report** copies the full results, including local paths, regardless of the current filter. Nothing is copied automatically.
+
 The built-in Windows PowerShell process waits for Subtle to exit, checks each file against the reviewed SHA-256 hash and displays the results. No downloaded script or saved report is needed. A changed, locked or linked file can remain. The installation folder itself is removed only if named Subtle and empty. Other installation paths are preserved. If Windows blocks PowerShell, use the manual instructions below.
 
 The helper now uses engine/SubtleTemp inside this installation. Older builds may have put helper DLLs and logs in %TEMP%\TranslucentTB. The review offers matching DLL copies and timestamped logs there as a separate, unchecked option because other installations may share them. Windows-managed history, shared frameworks, downloaded archives, unrelated files and other copies of Subtle are outside the cleanup scope.
@@ -68,7 +70,7 @@ The x64 build was cross-compiled and tested in Wine with a simulated popup, stat
 
 Subtle is written in Rust using windows-sys. G-Helper informed the portable tray workflow. The icon is a vector interpretation of the supplied Quiet Whisper Mark.
 
-The engine folder contains the unmodified files from TranslucentTB 2026.4 portable x64 by the TranslucentTB contributors, licensed under GPLv3. See engine/LICENSE.md. The companion Subtle-0.13.2-source.zip includes TranslucentTB-2026.4-source.zip with its corresponding upstream sources.
+The engine folder contains the unmodified files from TranslucentTB 2026.4 portable x64 by the TranslucentTB contributors, licensed under GPLv3. See engine/LICENSE.md. The companion Subtle-0.13.3-source.zip includes TranslucentTB-2026.4-source.zip with its corresponding upstream sources.
 
 - https://github.com/TranslucentTB/TranslucentTB/releases/tag/2026.4
 - https://github.com/TranslucentTB/TranslucentTB/tree/2026.4

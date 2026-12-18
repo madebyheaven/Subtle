@@ -173,25 +173,42 @@ impl Review {
             GetWindowThreadProcessId(owner, &mut pid);
         }
         let mut notes = vec![];
+        let mut record = |status: &str, kind: &str, path: &str, reason: &str| {
+            notes
+                .push(serde_json::json!({"status":status,"kind":kind,"path":path,"reason":reason}));
+        };
         if self.owns_task() {
-            notes.push(format!("Removed   {}", self.task_path));
-        }
-        if self.task.is_none() {
-            notes.push(format!("Could not verify   {}", self.task_path));
-        }
-        if self.task == Some(Status::Other) {
-            notes.push(format!("Kept unrelated task   {}", self.task_path));
+            record("Removed", "Startup", &self.task_path, "");
+        } else if self.task.is_none() {
+            record(
+                "Review",
+                "Startup",
+                &self.task_path,
+                "Could not verify this entry. Check Task Scheduler.",
+            );
+        } else if self.task == Some(Status::Other) {
+            record(
+                "Kept",
+                "Startup",
+                &self.task_path,
+                "Belongs to another installation.",
+            );
         }
         if self.legacy {
-            notes.push(format!("Removed   {LEGACY}"));
+            record("Removed", "Startup", LEGACY, "");
         }
         for s in &self.files.keep {
-            notes.push(format!("Kept   {s}"));
+            record("Kept", "Protected", s, "");
         }
         let mut files = vec![];
         for item in &self.files.items {
             if item.shared && !self.shared {
-                notes.push(format!("Kept shared file   {}", item.path.display()));
+                record(
+                    "Kept",
+                    "Shared file",
+                    &item.path.to_string_lossy(),
+                    "Shared cache cleanup was left off.",
+                );
                 continue;
             }
             files.push(serde_json::json!({"path":item.path.to_string_lossy(),"hash":item.hash}));
