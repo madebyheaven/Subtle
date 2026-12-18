@@ -8,6 +8,7 @@ use cpui::{
 };
 
 struct Settings {
+    removal: Option<super::removal::Review>,
     owner: Win,
     style: Style,
     launch: bool,
@@ -38,6 +39,7 @@ pub fn show(owner: Win, style: Style, launch: bool) -> Result<(), cpui::Error> {
     cpui::run(
         options,
         Settings {
+            removal: None,
             owner,
             style,
             launch,
@@ -238,6 +240,13 @@ fn preview(ui: &mut Ui<'_>, s: Style) {
 }
 impl App for Settings {
     fn ui(&mut self, ui: &mut Ui<'_>) {
+        if let Some(review) = self.removal.as_mut() {
+            if review.ui(ui, self.owner) {
+                self.removal = None;
+                ui.request_repaint();
+            }
+            return;
+        }
         let prev = self.style;
         let s = &mut self.style;
         ui.column().fill().p(20).gap(11).children(|ui| {
@@ -328,6 +337,16 @@ impl App for Settings {
                         PostMessageW(self.owner, QUIT, 0, 0);
                     }
                     ui.close_window();
+                }
+                ui.spacer();
+                if ui.button("Remove Subtle").ghost().clicked() {
+                    match super::removal::Review::scan() {
+                        Ok(review) => {
+                            self.removal = Some(review);
+                            ui.request_repaint();
+                        }
+                        Err(e) => unsafe { super::warn(&e) },
+                    }
                 }
                 ui.spacer();
                 ui.button("Update").primary().w(108).disabled(true);

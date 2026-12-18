@@ -1,4 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
+#[cfg(any(test, windows))]
+mod cleanup;
 #[cfg(windows)]
 mod desktop;
 #[cfg(any(windows, test))]

@@ -7,7 +7,7 @@ use windows_sys::Win32::Security::{
     Authorization::ConvertSidToStringSidW, GetTokenInformation, TokenUser, TOKEN_USER,
 };
 
-unsafe fn current_sid() -> Result<String> {
+pub(super) unsafe fn current_sid() -> Result<String> {
     // GetCurrentProcessToken() pseudo-handle, valid on Windows 8 and newer.
     let mut data = [0usize; 32];
     let mut size = 0;
@@ -31,7 +31,14 @@ unsafe fn current_sid() -> Result<String> {
     Ok(value)
 }
 
-unsafe fn update(change: Option<bool>) -> Result<bool> {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Status {
+    Missing,
+    Other,
+    Disabled,
+    Enabled,
+}
+unsafe fn update(change: Option<bool>) -> Result<Status> {
     let sid = current_sid()?;
     let name = BSTR::from(format!("Subtle_{sid}"));
     let service: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?;
@@ -54,24 +61,37 @@ unsafe fn update(change: Option<bool>) -> Result<bool> {
     }
     let task = match root.GetTask(&name) {
         Ok(task) => task,
-        Err(e) if e.code().0 as u32 == 0x80070002 && change != Some(true) => return Ok(false),
+        Err(e) if e.code().0 as u32 == 0x80070002 && change != Some(true) => {
+            return Ok(Status::Missing)
+        }
         Err(e) => return Err(e),
     };
-    if change == Some(false) {
-        root.DeleteTask(&name, 0)?;
-        return Ok(false);
+    let actions = task.Definition()?.Actions()?;
+    let mut count = 0;
+    actions.Count(&mut count)?;
+    if count != 1 {
+        return Ok(Status::Other);
     }
-    let action: IExecAction = task.Definition()?.Actions()?.get_Item(1)?.cast()?;
+    let action: IExecAction = actions.get_Item(1)?.cast()?;
     let mut file = BSTR::new();
     let mut args = BSTR::new();
     action.Path(&mut file)?;
     action.Arguments(&mut args)?;
-    Ok(task.Enabled()?.as_bool()
-        && file.to_string().eq_ignore_ascii_case(&path)
-        && args == "--tray")
+    if !file.to_string().eq_ignore_ascii_case(&path) || args != "--tray" {
+        return Ok(Status::Other);
+    }
+    if change == Some(false) {
+        root.DeleteTask(&name, 0)?;
+        return Ok(Status::Missing);
+    }
+    Ok(if task.Enabled()?.as_bool() {
+        Status::Enabled
+    } else {
+        Status::Disabled
+    })
 }
 
-unsafe fn schedule(change: Option<bool>) -> Result<bool> {
+pub(super) unsafe fn schedule(change: Option<bool>) -> Result<Status> {
     let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     if hr.is_err() && hr.0 as u32 != 0x80010106 {
         return Err(hr.into());
@@ -84,14 +104,14 @@ unsafe fn schedule(change: Option<bool>) -> Result<bool> {
 }
 
 pub(super) unsafe fn scheduled() -> bool {
-    schedule(None).unwrap_or(false)
+    matches!(schedule(None), Ok(Status::Enabled))
 }
 pub(super) unsafe fn startup() -> bool {
     scheduled() || legacy_startup()
 }
 pub(super) unsafe fn set_startup(on: bool) {
     match schedule(Some(on)){
-        Ok(actual) if actual==on=>{
+        Ok(actual) if actual==if on{Status::Enabled}else{Status::Missing}=>{
             if legacy_startup() && RegDeleteKeyValueW(HKEY_CURRENT_USER,RUN,w!("Subtle"))!=0 {
                 warn("Windows could not remove the previous startup entry. Check Startup apps in Windows Settings.");
             }

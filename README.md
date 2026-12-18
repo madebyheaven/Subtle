@@ -1,4 +1,4 @@
-# Subtle 0.13.1 · Windows 11 x64 preview
+# Subtle 0.13.2 · Windows 11 x64 preview
 
 On shorter displays the preview and styling controls scroll together. Run on startup, Reset style, Exit Subtle and Update remain visible. The popup also refreshes its highlight when it reopens under a stationary pointer.
 
@@ -34,7 +34,15 @@ Choose Exit Subtle in the old copy. Extract this release over the same folder to
 4. Open the arrow next to the status icons to see the hidden apps. In Hidden icons popup, Border draws a stroke just inside the panel edge. Clear removes the background between icons and temporarily disables Fill. Turn Clear off to use your saved Fill setting. Turn all three off for the native popup. The two Clear switches work independently.
 5. Changes save immediately. Close settings with X to keep Subtle running in the tray. Update is disabled in this version. Click the icon to reopen settings, or right-click for settings and Exit. Windows may put the icon in the overflow menu. Reset style keeps your startup preference.
 
-## Startup and removal
+## Remove Subtle
+
+Choose **Remove Subtle** to review the installation folder, files, startup entries and empty folders. Nothing is deleted until you choose **Remove permanently**. Cancel returns to settings. Close programs using the files first. Deletion bypasses the Recycle Bin.
+
+The built-in Windows PowerShell process waits for Subtle to exit, checks each file against the reviewed SHA-256 hash and displays the results. No downloaded script or saved report is needed. A changed, locked or linked file can remain. The installation folder itself is removed only if named Subtle and empty. Other installation paths are preserved. If Windows blocks PowerShell, use the manual instructions below.
+
+The helper now uses engine/SubtleTemp inside this installation. Older builds may have put helper DLLs and logs in %TEMP%\TranslucentTB. The review offers matching DLL copies and timestamped logs there as a separate, unchecked option because other installations may share them. Windows-managed history, shared frameworks, downloaded archives, unrelated files and other copies of Subtle are outside the cleanup scope.
+
+## Startup and manual removal
 
 Open Subtle.exe from its permanent folder. If Subtle finds a matching older Run entry, choose Yes to migrate it. Choosing No keeps the old entry. Otherwise turn on Run on startup. If Windows denies access, exit Subtle and run it as administrator once under the same account to enable startup.
 
@@ -60,7 +68,7 @@ The x64 build was cross-compiled and tested in Wine with a simulated popup, stat
 
 Subtle is written in Rust using windows-sys. G-Helper informed the portable tray workflow. The icon is a vector interpretation of the supplied Quiet Whisper Mark.
 
-The engine folder contains the unmodified files from TranslucentTB 2026.4 portable x64 by the TranslucentTB contributors, licensed under GPLv3. See engine/LICENSE.md. The companion Subtle-0.13.1-source.zip includes TranslucentTB-2026.4-source.zip with its corresponding upstream sources.
+The engine folder contains the unmodified files from TranslucentTB 2026.4 portable x64 by the TranslucentTB contributors, licensed under GPLv3. See engine/LICENSE.md. The companion Subtle-0.13.2-source.zip includes TranslucentTB-2026.4-source.zip with its corresponding upstream sources.
 
 - https://github.com/TranslucentTB/TranslucentTB/releases/tag/2026.4
 - https://github.com/TranslucentTB/TranslucentTB/tree/2026.4

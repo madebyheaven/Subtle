@@ -119,6 +119,7 @@ unsafe fn apply(s: Style) {
     }
     layout();
 }
+mod removal;
 mod settings;
 // Drop the entire CPUI event loop and all font/render caches when settings close.
 unsafe fn settings_window() -> Win {
@@ -356,8 +357,14 @@ pub unsafe fn run() {
         return;
     }
     MAIN.set(h);
+    let Ok(temp) = crate::cleanup::prepare_cache(exe.parent().unwrap()) else {
+        warn("Cannot create a private temporary folder in engine. Check permissions and linked folders.");
+        return;
+    };
     let Ok(mut child) = Command::new(exe.parent().unwrap().join("engine/TranslucentTB.exe"))
         .current_dir("engine")
+        .env("TMP", &temp)
+        .env("TEMP", &temp)
         .spawn()
     else {
         warn("Could not launch engine/TranslucentTB.exe. Extract the complete ZIP.");
