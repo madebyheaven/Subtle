@@ -14,9 +14,18 @@ struct Settings {
 }
 
 pub fn show(owner: Win, style: Style, launch: bool) -> Result<(), cpui::Error> {
+    let height = unsafe {
+        use windows_sys::Win32::UI::{
+            HiDpi::GetDpiForSystem,
+            WindowsAndMessaging::{SystemParametersInfoW, SPI_GETWORKAREA},
+        };
+        let mut work: windows_sys::Win32::Foundation::RECT = std::mem::zeroed();
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, std::ptr::addr_of_mut!(work).cast(), 0);
+        crate::settings_height(work.bottom - work.top, GetDpiForSystem())
+    };
     let options = Options::new("Subtle settings")
         .appearance(Appearance::System)
-        .size(470, 688)
+        .size(470, height)
         .centered()
         .resizable(false)
         .font(FontSpec::Bytes(include_bytes!(
@@ -233,63 +242,71 @@ impl App for Settings {
         let s = &mut self.style;
         ui.column().fill().p(20).gap(11).children(|ui| {
             ui.title("Subtle");
-            preview(ui, *s);
-            ui.card().w_fill().gap(4).children(|ui| {
-                ui.row().w_fill().children(|ui| {
-                    ui.heading("Taskbar");
-                    ui.spacer();
-                    let mut clear = s.clear();
-                    ui.switch(&mut clear, "Clear");
-                    s.set_clear(clear);
-                });
-                ui.row().w_fill().children(|ui| {
-                    ui.text(if s.clear() {
-                        "No background"
-                    } else {
-                        "Background color"
-                    })
-                    .muted();
-                    ui.spacer();
-                    picker(ui, s, 0, "Taskbar color");
-                });
-                let clear = s.clear();
-                slider(ui, "Opacity", &mut s.task_opacity, false, clear);
-                highlight(
-                    ui,
-                    "Taskbar hover tint",
-                    &mut s.task_hover,
-                    &mut s.hover_rgb[0],
-                );
-            });
-            ui.card().w_fill().gap(4).children(|ui| {
-                ui.row().w_fill().children(|ui| {
-                    ui.heading("Hidden icons popup");
-                    ui.spacer();
-                    ui.switch(&mut s.popup_clear, "Clear");
-                });
-                for (i, name) in [(1, "Border"), (2, "Fill")] {
-                    ui.key(i, |ui| {
-                        ui.row().w_fill().children(|ui| {
-                            ui.switch(&mut s.on[i], name)
-                                .disabled(i == 2 && s.popup_clear);
-                            ui.spacer();
-                            picker(ui, s, i, name);
-                        });
-                        if i == 1 {
-                            slider(ui, "Border width", &mut s.border_px, true, !s.on[1]);
-                        } else {
-                            let disabled = !s.popup_fill();
-                            slider(ui, "Fill opacity", &mut s.fill_opacity, false, disabled);
-                        }
+            let compact = ui.window_size().1 < 687.;
+            let mut controls = |ui: &mut Ui<'_>| {
+                preview(ui, *s);
+                ui.card().w_fill().gap(4).children(|ui| {
+                    ui.row().w_fill().children(|ui| {
+                        ui.heading("Taskbar");
+                        ui.spacer();
+                        let mut clear = s.clear();
+                        ui.switch(&mut clear, "Clear");
+                        s.set_clear(clear);
                     });
-                }
-                highlight(
-                    ui,
-                    "Popup hover tint",
-                    &mut s.popup_hover,
-                    &mut s.hover_rgb[1],
-                );
-            });
+                    ui.row().w_fill().children(|ui| {
+                        ui.text(if s.clear() {
+                            "No background"
+                        } else {
+                            "Background color"
+                        })
+                        .muted();
+                        ui.spacer();
+                        picker(ui, s, 0, "Taskbar color");
+                    });
+                    let clear = s.clear();
+                    slider(ui, "Opacity", &mut s.task_opacity, false, clear);
+                    highlight(
+                        ui,
+                        "Taskbar hover tint",
+                        &mut s.task_hover,
+                        &mut s.hover_rgb[0],
+                    );
+                });
+                ui.card().w_fill().gap(4).children(|ui| {
+                    ui.row().w_fill().children(|ui| {
+                        ui.heading("Hidden icons popup");
+                        ui.spacer();
+                        ui.switch(&mut s.popup_clear, "Clear");
+                    });
+                    for (i, name) in [(1, "Border"), (2, "Fill")] {
+                        ui.key(i, |ui| {
+                            ui.row().w_fill().children(|ui| {
+                                ui.switch(&mut s.on[i], name)
+                                    .disabled(i == 2 && s.popup_clear);
+                                ui.spacer();
+                                picker(ui, s, i, name);
+                            });
+                            if i == 1 {
+                                slider(ui, "Border width", &mut s.border_px, true, !s.on[1]);
+                            } else {
+                                let disabled = !s.popup_fill();
+                                slider(ui, "Fill opacity", &mut s.fill_opacity, false, disabled);
+                            }
+                        });
+                    }
+                    highlight(
+                        ui,
+                        "Popup hover tint",
+                        &mut s.popup_hover,
+                        &mut s.hover_rgb[1],
+                    );
+                });
+            };
+            if compact {
+                ui.scroll().fill().pr(10).gap(11).children(controls);
+            } else {
+                controls(ui);
+            }
             ui.row().w_fill().children(|ui| {
                 if ui.checkbox(&mut self.launch, "Run on startup").changed() {
                     unsafe {
@@ -302,7 +319,9 @@ impl App for Settings {
                     *s = Style::default();
                 }
             });
-            ui.spacer();
+            if !compact {
+                ui.spacer();
+            }
             ui.row().w_fill().children(|ui| {
                 if ui.button("Exit Subtle").outline().clicked() {
                     unsafe {

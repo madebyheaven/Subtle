@@ -165,6 +165,16 @@ impl Style {
     }
 }
 
+// CPUI sizes the client in logical pixels. The work area excludes the taskbar.
+#[cfg(any(windows, test))]
+fn settings_height(work_height: i32, dpi: u32) -> i32 {
+    if work_height <= 0 || dpi == 0 {
+        return 688;
+    }
+    let logical = i64::from(work_height) * 96 / i64::from(dpi);
+    (logical - 56).clamp(300, 688) as i32
+}
+
 // The XAML host includes the shadow. The visible panel is typically inset
 // by 12 DIPs. Prefer measured symmetric edges when UI Automation supplies them.
 fn panel_inset(w: i32, h: i32, dpi: i32, xaml: bool, measured: Option<i32>) -> i32 {
@@ -185,6 +195,15 @@ fn panel_inset(w: i32, h: i32, dpi: i32, xaml: bool, measured: Option<i32>) -> i
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn settings_fit_scaled_work_areas() {
+        assert_eq!(settings_height(1032, 96), 688);
+        assert_eq!(settings_height(900, 144), 544);
+        for (work, dpi) in [(720, 96), (840, 120), (1008, 144), (1344, 192)] {
+            assert!((settings_height(work, dpi) + 56) * dpi as i32 <= work * 96);
+        }
+        assert_eq!(settings_height(0, 0), 688);
+    }
     #[test]
     fn hover_settings_are_independent() {
         let old = Style::parse("popup-v3 0 1 123456 1 9ADCCD 1 344451 65 32 4").unwrap();

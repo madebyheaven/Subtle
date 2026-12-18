@@ -239,6 +239,7 @@ unsafe extern "system" fn controller(h: Win, m: u32, a: usize, b: isize) -> isiz
             }
         }
         WM_THEMECHANGED | WM_DISPLAYCHANGE => {
+            hover::reset();
             popup::invalidate();
             SetTimer(h, 4, 650, None);
             return DefWindowProcW(h, m, a, b);
@@ -260,6 +261,7 @@ unsafe extern "system" fn controller(h: Win, m: u32, a: usize, b: isize) -> isiz
         WM_ENDSESSION if a != 0 => PostQuitMessage(0),
         QUIT | WM_CLOSE => PostQuitMessage(0),
         _ if m != 0 && m == RESTART.get() => {
+            hover::reset();
             popup::watch();
             SetTimer(h, 2, 500, None);
             SetTimer(h, 4, 1800, None);

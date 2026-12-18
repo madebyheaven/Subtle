@@ -74,7 +74,8 @@ unsafe extern "system" fn event(
     _: u32,
     _: u32,
 ) {
-    if object != 0 || child != 0 || !STYLE.get().has_tray() {
+    let style = STYLE.get();
+    if object != 0 || child != 0 || (!style.has_tray() && style.popup_hover == 0) {
         return;
     }
     if ACTIVE.get().is_some_and(|(_, g)| g.window == h) {
@@ -97,8 +98,12 @@ unsafe extern "system" fn event(
         }
     }
     if kind == EVENT_OBJECT_SHOW && CLASSES.iter().any(|&class| FindWindowW(class, null()) == h) {
-        RETRIES.set(15);
-        opening();
+        // Explorer can open beneath an unmoving pointer.
+        hover::reset();
+        if style.has_tray() {
+            RETRIES.set(15);
+            opening();
+        }
     }
 }
 // A layered child is hidden and shown by Explorer with its parent. A separate
@@ -140,6 +145,7 @@ pub(super) unsafe fn check_visibility() {
     }
     let visible = !h.is_null() && IsWindowVisible(h) != 0;
     if VISIBLE.replace(visible) != visible {
+        hover::reset();
         if visible {
             RETRIES.set(15);
             opening();
@@ -541,6 +547,9 @@ pub(super) unsafe fn layout() {
                 || (IsWindow(layer) != 0
                     && ((old == g && IsWindowVisible(layer) != 0) || position(layer, g))))
         {
+            if old != g {
+                hover::reset();
+            }
             ACTIVE.set(Some((layer, g)));
             if !g.style.clip_background() && SAVED.get().is_some() {
                 restore(0);
@@ -567,6 +576,7 @@ pub(super) unsafe fn layout() {
         return;
     }
     let host = g;
+    hover::reset();
     let g = host.panel();
     let runs = if !cached.is_empty() {
         cached
