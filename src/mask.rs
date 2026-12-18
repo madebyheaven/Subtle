@@ -2,7 +2,22 @@
 // foreground pixels, keeping the original Explorer glyphs and their detail.
 pub type Run = (i32, i32, i32); // y, left, exclusive right
 
-fn distance(a: u32, b: u32) -> u32 {
+pub fn button_background(pixels: &[u32], w: i32, h: i32) -> u32 {
+    let mut samples = [0; 12];
+    for (i, n) in [1, 2, 3].into_iter().enumerate() {
+        let at = |x, y| pixels[(y * w + x) as usize] & 0xffffff;
+        let edge = (h.min(w) / 10).max(1);
+        samples[i * 4..i * 4 + 4].copy_from_slice(&[
+            at(w * n / 4, edge),
+            at(w * n / 4, h - 1 - edge),
+            at(edge, h * n / 4),
+            at(w - 1 - edge, h * n / 4),
+        ]);
+    }
+    samples.sort_unstable();
+    samples[6]
+}
+pub fn distance(a: u32, b: u32) -> u32 {
     [0, 8, 16]
         .into_iter()
         .map(|s| ((a >> s) & 255).abs_diff((b >> s) & 255))
@@ -70,6 +85,13 @@ pub fn foreground(pixels: &[u32], w: i32, h: i32, dpi: i32) -> Option<Vec<Run>> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn button_sample_ignores_center_and_badge() {
+        let mut pixels = vec![0x222222; 40 * 40];
+        pixels[20 * 40 + 20] = 0xffffff;
+        pixels[4 * 40 + 30] = 0xff0000;
+        assert_eq!(button_background(&pixels, 40, 40), 0x222222);
+    }
     #[test]
     fn leaves_gaps_inside_and_between_glyphs() {
         let mut data = vec![0x292929; 88 * 48];

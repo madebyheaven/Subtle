@@ -1,10 +1,12 @@
-# Subtle 0.12 · Windows 11 x64 preview
+# Subtle 0.13 · Windows 11 x64 preview
 
-## Hover glow
+## Hover tint
 
-Use Hover glow under Taskbar or Hidden icons popup to adjust each highlight independently. The defaults are 40% and 55%. At 0% Windows keeps its native hover behavior. The added highlight follows the pointer within recognized buttons and uses a darker tint on very bright surfaces. The settings preview illustrates both strengths. The sliders work with Clear enabled.
+Leave **Hover tint** at **Default** (the far left) for Windows hover feedback. Each section has a separate color picker and opacity slider. Picking a new color at Default starts at 15%. Drag right for a stronger tint, or return to the far left to keep the color saved with no added tint. Reset style restores both defaults. Existing 0.12 glow strengths reset to Default on upgrade. Background and border choices carry over.
 
-Subtle uses Windows control bounds and UI Automation to identify taskbar buttons, and checks for visible icons on the popup grid. Some custom layouts or controls without accessible bounds may skip the effect. The click-through highlight does not enlarge the clickable area of clipped icons. Move away from a button to dismiss the highlight. Test results in Wine used a simulated taskbar button and popup, not the Windows 11 XAML taskbar.
+Windows draws the original highlight on the taskbar and unmodified or border-only popup. Popup Clear and Fill hide that background, so Subtle approximates it with a light or dark rounded tile. Optional tints use a stationary, click-through overlay on recognized buttons. Opacity controls the added color only. Windows animations and underlying highlights can still show through.
+
+Subtle uses Windows control bounds or UI Automation for taskbar targets and occupied grid cells for hidden icons. To keep foreground details visible it samples the hovered button on entry in memory. Unusual layouts, detailed wallpaper and low-contrast icons can affect tint coverage. The highlight does not enlarge the clickable area of clipped icons.
 
 ## Opacity and border width
 
@@ -56,7 +58,7 @@ The x64 build was cross-compiled and tested in Wine with a simulated popup, stat
 
 Subtle is written in Rust using windows-sys. G-Helper informed the portable tray workflow. The icon is a vector interpretation of the supplied Quiet Whisper Mark.
 
-The engine folder contains the unmodified files from TranslucentTB 2026.4 portable x64 by the TranslucentTB contributors, licensed under GPLv3. See engine/LICENSE.md. The companion Subtle-0.12-source.zip includes TranslucentTB-2026.4-source.zip with its corresponding upstream sources.
+The engine folder contains the unmodified files from TranslucentTB 2026.4 portable x64 by the TranslucentTB contributors, licensed under GPLv3. See engine/LICENSE.md. The companion Subtle-0.13-source.zip includes TranslucentTB-2026.4-source.zip with its corresponding upstream sources.
 
 - https://github.com/TranslucentTB/TranslucentTB/releases/tag/2026.4
 - https://github.com/TranslucentTB/TranslucentTB/tree/2026.4

@@ -11,7 +11,6 @@ struct Target {
     owner: Win,
     bounds: RECT,
     popup: bool,
-    darken: bool,
 }
 thread_local! {
     static LAYER:Cell<Win>=const{Cell::new(NIL)};
@@ -110,10 +109,9 @@ unsafe fn target(p: POINT, s: Style) -> Option<Target> {
             owner,
             bounds,
             popup: false,
-            darken: bright(bounds),
         });
     }
-    if s.popup_hover == 0
+    if (s.popup_hover == 0 && !s.popup_clear && !s.popup_fill())
         || (!s.has_tray()
             && !class("TopLevelWindowForOverflowXamlIsland")
             && !class("NotifyIconOverflowWindow"))
@@ -125,16 +123,19 @@ unsafe fn target(p: POINT, s: Style) -> Option<Target> {
         owner,
         bounds,
         popup: true,
-        darken: bright(bounds),
     })
 }
 pub(super) unsafe fn tick() {
+    let s = STYLE.get();
+    if s.task_hover == 0 && s.popup_hover == 0 && !s.popup_fill() && !s.popup_clear {
+        return;
+    }
     let mut p = zeroed();
     if GetCursorPos(&mut p) == 0 {
         reset();
         return;
     }
-    let s = STYLE.get();
+
     let old = CURRENT.get();
     if old.is_some_and(|t| IsWindowVisible(t.owner) == 0) {
         reset();
@@ -143,23 +144,22 @@ pub(super) unsafe fn tick() {
     if LAST.get() == Some((p.x, p.y)) {
         return;
     }
-    let t = if let Some(t) = old.filter(|t| PtInRect(&t.bounds, p) != 0) {
-        t
-    } else {
-        reset();
-        LAST.set(Some((p.x, p.y)));
-        let Some(t) = target(p, s) else {
-            return;
-        };
-        t
-    };
-    let level = if t.popup { s.popup_hover } else { s.task_hover };
-    if level == 0 {
-        reset();
+    if old.is_some_and(|t| PtInRect(&t.bounds, p) != 0) {
         return;
     }
+    reset();
+    LAST.set(Some((p.x, p.y)));
+    let Some(t) = target(p, s) else {
+        return;
+    };
+    let level = if t.popup { s.popup_hover } else { s.task_hover };
     let mut r = t.bounds;
-    let pad = ((r.bottom - r.top) / 14).max(1);
+    // Explorer's popup tile nearly fills its 40 DIP grid cell.
+    let pad = if t.popup {
+        1
+    } else {
+        ((r.bottom - r.top) / 14).max(1)
+    };
     InflateRect(&mut r, -pad, -pad);
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     if !(4..=1024).contains(&w) || !(4..=320).contains(&h) {
@@ -187,26 +187,47 @@ pub(super) unsafe fn tick() {
         }
         LAYER.set(layer);
     }
-    let radius = (h.min(w) / 5).max(2);
-    let darken = t.darken;
-    let ok = popup::surface(layer, r.left, r.top, w, h, |pixels| {
+    let radius = (h.min(w) / 9).max(2);
+    let pixel = if level == 0 {
+        // Clear and Fill hide Explorer's own button background.
+        if bright(r) {
+            Style::pixel(0, 5)
+        } else {
+            Style::pixel(0xffffff, 6)
+        }
+    } else {
+        Style::pixel(s.hover_rgb[t.popup as usize], level)
+    };
+    let ok = popup::surface(layer, r.left, r.top, w, h, |pixels, dc| {
+        // Sample just this button on entry so even opaque tints can
+        // leave contrasting icons, badges and text visible.
+        let screen = GetDC(NIL);
+        let sampled = !screen.is_null()
+            && BitBlt(dc, 0, 0, w, h, screen, r.left, r.top, SRCCOPY) != 0
+            && GdiFlush() != 0;
+        if !screen.is_null() {
+            ReleaseDC(NIL, screen);
+        }
+        let bg = sampled.then(|| crate::mask::button_background(pixels, w, h));
         for y in 0..h {
             for x in 0..w {
                 let dx = (radius - x.min(w - 1 - x)).max(0);
                 let dy = (radius - y.min(h - 1 - y)).max(0);
-                let d2 = (x + r.left - p.x).pow(2) + (y + r.top - p.y).pow(2);
-                let intensity = 32 + 72 * h * h / (h * h + 6 * d2);
-                let alpha = if dx * dx + dy * dy > radius * radius {
+                let dst = &mut pixels[(y * w + x) as usize];
+                let ink = if let Some(bg) = bg {
+                    crate::mask::distance(*dst, bg) > 28
+                } else {
+                    x >= w / 6 && x < w - w / 6 && y >= h / 6 && y < h - h / 6
+                };
+                *dst = if ink || dx * dx + dy * dy > radius * radius {
                     0
                 } else {
-                    level as u32 * intensity as u32 / 100
-                };
-                pixels[(y * w + x) as usize] = if darken {
-                    alpha << 24
-                } else {
-                    alpha * 0x01010101
+                    pixel
                 };
             }
+        }
+        if t.popup {
+            popup::preserve_icons(r, pixels);
         }
     });
     if !ok {

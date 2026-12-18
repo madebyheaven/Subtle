@@ -1,4 +1,7 @@
-use super::{set_startup, startup, PostMessageW, SendMessageW, Style, Win, QUIT, UPDATE};
+use super::{
+    set_startup, startup, PostMessageW, SendMessageW, Style, Win, COPYDATASTRUCT, QUIT, STYLE_DATA,
+    WM_COPYDATA,
+};
 use cpui::{
     App, Appearance, Bitmap, Color, ColorStop, Font, FontSpec, GradientShape, Options, Rect,
     Sizing, Ui,
@@ -57,10 +60,37 @@ fn slider(ui: &mut Ui<'_>, label: &str, value: &mut u8, px: bool, disabled: bool
         ui.text(format!("{}{}", value, if px { " px" } else { "%" }));
     });
 }
+fn highlight(ui: &mut Ui<'_>, label: &str, opacity: &mut u8, rgb: &mut u32) {
+    ui.row().w_fill().gap(8).children(|ui| {
+        ui.text("Hover tint").muted().w(87);
+        ui.slider(opacity, 0..=100)
+            .aria_label(format!("{label} opacity"))
+            .w(124);
+        ui.text(if *opacity == 0 {
+            "Default".to_string()
+        } else {
+            format!("{}%", opacity)
+        });
+        ui.spacer();
+        let mut color = Color::hex(*rgb);
+        if ui.color_picker(&mut color).aria_label(label).changed() {
+            let channel = |v: f32| (v * 255.).round() as u32;
+            *rgb = channel(color.r) << 16 | channel(color.g) << 8 | channel(color.b);
+            if *opacity == 0 {
+                *opacity = 15;
+            }
+        }
+    });
+}
 fn preview(ui: &mut Ui<'_>, s: Style) {
     ui.canvas(Sizing::FILL, 134).paint(move |p| {
         let (w, h) = p.size();
         let c = Color::hex;
+        let bar = c(s.rgb[0]);
+        let dark_bar = s.clear()
+            || (bar.r * 0.3 + bar.g * 0.6 + bar.b * 0.1) * s.task_opacity as f32
+                + 23.0 * (1.0 - s.task_opacity as f32 / 100.)
+                < 55.;
         let stops = [
             ColorStop::new(c(0x172b52), 0.),
             ColorStop::new(c(0x537a91), 0.53),
@@ -114,7 +144,11 @@ fn preview(ui: &mut Ui<'_>, s: Style) {
                 p.rounded(
                     Rect::new(x - 6., h - 35., 30., 30.),
                     6.,
-                    c(0xffffff).alpha(s.task_hover as f32 * 0.0035),
+                    if s.task_hover == 0 {
+                        c(if dark_bar { 0xffffff } else { 0 }).alpha(0.06)
+                    } else {
+                        c(s.hover_rgb[0]).alpha(s.task_hover as f32 / 100.)
+                    },
                 );
             }
             p.rounded(Rect::new(x, h - 29., 18., 18.), 5., c(*color));
@@ -162,7 +196,11 @@ fn preview(ui: &mut Ui<'_>, s: Style) {
                 p.rounded(
                     Rect::new(a - 5., b - 5., 24., 24.),
                     5.,
-                    c(0xffffff).alpha(s.popup_hover as f32 * 0.0035),
+                    if s.popup_hover == 0 {
+                        c(if p.theme().is_dark() { 0xffffff } else { 0 }).alpha(0.06)
+                    } else {
+                        c(s.hover_rgb[1]).alpha(s.popup_hover as f32 / 100.)
+                    },
                 );
             }
             p.rounded(
@@ -172,11 +210,7 @@ fn preview(ui: &mut Ui<'_>, s: Style) {
             );
             p.line((a + 4., b + 9.), (a + 10., b + 5.), 2., c(0x273647));
         }
-        let ink = if p.theme().is_dark() {
-            c(0xffffff)
-        } else {
-            c(0x0a0b0d)
-        };
+        let ink = if dark_bar { c(0xffffff) } else { c(0x0a0b0d) };
         p.line((l + 10., h - 18.), (l + 14., h - 22.), 1.5, ink);
         p.line((l + 14., h - 22.), (l + 18., h - 18.), 1.5, ink);
         for i in 0..3 {
@@ -200,7 +234,7 @@ impl App for Settings {
         ui.column().fill().p(20).gap(11).children(|ui| {
             ui.title("Subtle");
             preview(ui, *s);
-            ui.card().w_fill().gap(7).children(|ui| {
+            ui.card().w_fill().gap(4).children(|ui| {
                 ui.row().w_fill().children(|ui| {
                     ui.heading("Taskbar");
                     ui.spacer();
@@ -220,9 +254,14 @@ impl App for Settings {
                 });
                 let clear = s.clear();
                 slider(ui, "Opacity", &mut s.task_opacity, false, clear);
-                slider(ui, "Hover glow", &mut s.task_hover, false, false);
+                highlight(
+                    ui,
+                    "Taskbar hover tint",
+                    &mut s.task_hover,
+                    &mut s.hover_rgb[0],
+                );
             });
-            ui.card().w_fill().gap(7).children(|ui| {
+            ui.card().w_fill().gap(4).children(|ui| {
                 ui.row().w_fill().children(|ui| {
                     ui.heading("Hidden icons popup");
                     ui.spacer();
@@ -244,7 +283,12 @@ impl App for Settings {
                         }
                     });
                 }
-                slider(ui, "Hover glow", &mut s.popup_hover, false, false);
+                highlight(
+                    ui,
+                    "Popup hover tint",
+                    &mut s.popup_hover,
+                    &mut s.hover_rgb[1],
+                );
             });
             ui.row().w_fill().children(|ui| {
                 if ui.checkbox(&mut self.launch, "Run on startup").changed() {
@@ -271,8 +315,14 @@ impl App for Settings {
             });
         });
         if *s != prev {
-            let (a, b) = s.pack();
-            if unsafe { SendMessageW(self.owner, UPDATE, a, b) } == 0 {
+            let encoded = s.encode();
+            let data = COPYDATASTRUCT {
+                dwData: STYLE_DATA,
+                cbData: encoded.len() as u32,
+                lpData: encoded.as_ptr().cast_mut().cast(),
+            };
+            if unsafe { SendMessageW(self.owner, WM_COPYDATA, 0, &data as *const _ as isize) } == 0
+            {
                 *s = prev
             }
         }

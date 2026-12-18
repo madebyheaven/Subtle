@@ -22,7 +22,8 @@ const NIL: Win = null_mut();
 const CLASS: *const u16 = w!("Subtle.Control.1");
 const OPEN: u32 = WM_APP + 1;
 const ICON: u32 = WM_APP + 2;
-const UPDATE: u32 = WM_APP + 4;
+use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
+const STYLE_DATA: usize = 0x53554235;
 const QUIT: u32 = WM_APP + 3;
 thread_local! {
  static STYLE:Cell<Style>=Cell::new(Style::default());
@@ -172,8 +173,19 @@ unsafe fn open() {
 unsafe extern "system" fn controller(h: Win, m: u32, a: usize, b: isize) -> isize {
     match m {
         OPEN => open(),
-        UPDATE => {
-            let next = Style::unpack(a, b);
+        WM_COPYDATA if b != 0 => {
+            // Windows marshals both buffers for the duration of SendMessage.
+            let data = &*(b as *const COPYDATASTRUCT);
+            if data.dwData != STYLE_DATA
+                || data.lpData.is_null()
+                || !(1..=256).contains(&data.cbData)
+            {
+                return 0;
+            }
+            let bytes = std::slice::from_raw_parts(data.lpData.cast::<u8>(), data.cbData as usize);
+            let Some(next) = std::str::from_utf8(bytes).ok().and_then(Style::parse) else {
+                return 0;
+            };
             apply(next);
             return (next == STYLE.get()) as isize;
         }

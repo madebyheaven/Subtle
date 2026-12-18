@@ -183,6 +183,7 @@ unsafe fn visible_popup() -> Option<Flyout> {
 }
 unsafe fn locate() -> Option<Flyout> {
     let mut style = STYLE.get();
+    style.hover_rgb = [0; 2];
     style.task_hover = 0;
     style.popup_hover = 0;
     let bar = FindWindowW(w!("Shell_TrayWnd"), null());
@@ -379,7 +380,7 @@ pub(super) unsafe extern "system" fn layer_proc(h: Win, m: u32, a: usize, b: isi
 // Draw the whole stroke into one premultiplied bitmap before showing it.
 // Partial WM_PAINT clips on thin rings can leave the vertical edges unpainted.
 unsafe fn draw(layer: Win, g: Flyout, runs: &[Run]) -> bool {
-    surface(layer, g.x, g.y, g.w, g.h, |pixels| {
+    surface(layer, g.x, g.y, g.w, g.h, |pixels, _| {
         let s = g.style;
         let fill = if runs.is_empty() { 0 } else { s.popup_pixel() };
         let line = i32::from(s.border_px);
@@ -414,7 +415,7 @@ pub(super) unsafe fn surface(
     y: i32,
     w: i32,
     h: i32,
-    paint: impl FnOnce(&mut [u32]),
+    paint: impl FnOnce(&mut [u32], HDC),
 ) -> bool {
     if !(1..=4096).contains(&w) || !(1..=4096).contains(&h) {
         return false;
@@ -437,7 +438,7 @@ pub(super) unsafe fn surface(
     }
     let prev = SelectObject(dc, bitmap);
     let pixels = std::slice::from_raw_parts_mut(bits.cast::<u32>(), (w * h) as usize);
-    paint(pixels);
+    paint(pixels, dc);
     let blend = BLENDFUNCTION {
         BlendOp: AC_SRC_OVER as u8,
         BlendFlags: 0,
@@ -513,6 +514,7 @@ pub(super) unsafe fn layout() {
         if let Some((_, old)) = ACTIVE.get() {
             if old.style
                 == (Style {
+                    hover_rgb: [0; 2],
                     task_hover: 0,
                     popup_hover: 0,
                     ..STYLE.get()
@@ -679,4 +681,23 @@ pub(super) unsafe fn hover_cell(p: POINT) -> Option<(Win, RECT)> {
             bottom: top + step,
         },
     ))
+}
+
+pub(super) fn preserve_icons(r: RECT, pixels: &mut [u32]) {
+    let Some((_, host)) = ACTIVE.get() else {
+        return;
+    };
+    let g = host.panel();
+    let w = r.right - r.left;
+    MASK.with_borrow(|runs| {
+        for &(line, l, end) in runs {
+            let y = line + g.y - r.top;
+            if !(0..r.bottom - r.top).contains(&y) {
+                continue;
+            }
+            let start = (l + g.x - r.left).clamp(0, w);
+            let stop = (end + g.x - r.left).clamp(0, w);
+            pixels[(y * w + start) as usize..(y * w + stop) as usize].fill(0);
+        }
+    });
 }

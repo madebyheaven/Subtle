@@ -24,6 +24,7 @@ struct Style {
     border_px: u8,
     task_hover: u8,
     popup_hover: u8,
+    hover_rgb: [u32; 2],
 }
 impl Default for Style {
     fn default() -> Self {
@@ -33,8 +34,9 @@ impl Default for Style {
             task_opacity: 100,
             fill_opacity: 81,
             border_px: 2,
-            task_hover: 40,
-            popup_hover: 55,
+            task_hover: 0,
+            popup_hover: 0,
+            hover_rgb: [0xffffff; 2],
             rgb: [0x20232d, 0x9adccd, 0x344451],
         }
     }
@@ -47,38 +49,8 @@ impl Style {
     fn set_clear(&mut self, clear: bool) {
         self.on[0] = !clear
     }
-    // Two native x64 message fields. Never pass pointers between processes.
-    fn pack(self) -> (usize, isize) {
-        let flags = self.on[0] as usize | (self.on[1] as usize) << 1 | (self.on[2] as usize) << 2;
-        (
-            self.rgb[0] as usize | (self.rgb[1] as usize) << 24 | flags << 48,
-            self.rgb[2] as isize
-                | (self.popup_clear as isize) << 24
-                | (self.task_opacity as isize) << 25
-                | (self.fill_opacity as isize) << 32
-                | (self.border_px as isize) << 39
-                | (self.task_hover as isize) << 43
-                | (self.popup_hover as isize) << 50,
-        )
-    }
-    fn unpack(a: usize, b: isize) -> Self {
-        Self {
-            on: [a & (1 << 48) != 0, a & (1 << 49) != 0, a & (1 << 50) != 0],
-            task_opacity: (((b >> 25) & 127) as u8).min(100),
-            fill_opacity: (((b >> 32) & 127) as u8).min(100),
-            border_px: (((b >> 39) & 15) as u8).clamp(1, 8),
-            task_hover: (((b >> 43) & 127) as u8).min(100),
-            popup_hover: (((b >> 50) & 127) as u8).min(100),
-            popup_clear: b & (1 << 24) != 0,
-            rgb: [
-                a as u32 & 0xffffff,
-                (a >> 24) as u32 & 0xffffff,
-                b as u32 & 0xffffff,
-            ],
-        }
-    }
     fn encode(self) -> String {
-        let mut s = format!("popup-v4 {}\n", self.popup_clear as u8);
+        let mut s = format!("popup-v5 {}\n", self.popup_clear as u8);
         for i in 0..3 {
             s += &format!("{} {:06X}\n", self.on[i] as u8, self.rgb[i]);
         }
@@ -87,6 +59,7 @@ impl Style {
             self.task_opacity, self.fill_opacity, self.border_px
         );
         s += &format!("{} {}\n", self.task_hover, self.popup_hover);
+        s += &format!("{:06X} {:06X}\n", self.hover_rgb[0], self.hover_rgb[1]);
         s
     }
     fn parse(s: &str) -> Option<Self> {
@@ -94,7 +67,7 @@ impl Style {
         // Versions 0.1 and 0.2 stored the obsolete strip width first.
         let header = it.next()?;
         let popup_clear = match header {
-            "popup-v2" | "popup-v3" | "popup-v4" => match it.next()? {
+            "popup-v2" | "popup-v3" | "popup-v4" | "popup-v5" => match it.next()? {
                 "0" => false,
                 "1" => true,
                 _ => return None,
@@ -119,7 +92,7 @@ impl Style {
             }
             v.rgb[i] = u32::from_str_radix(hex, 16).ok()?;
         }
-        if matches!(header, "popup-v3" | "popup-v4") {
+        if matches!(header, "popup-v3" | "popup-v4" | "popup-v5") {
             v.task_opacity = it.next()?.parse().ok()?;
             v.fill_opacity = it.next()?.parse().ok()?;
             v.border_px = it.next()?.parse().ok()?;
@@ -127,11 +100,25 @@ impl Style {
                 return None;
             }
         }
-        if header == "popup-v4" {
+        if matches!(header, "popup-v4" | "popup-v5") {
             v.task_hover = it.next()?.parse().ok()?;
             v.popup_hover = it.next()?.parse().ok()?;
             if v.task_hover > 100 || v.popup_hover > 100 {
                 return None;
+            }
+        }
+        if header == "popup-v4" {
+            // Glow strength has no equivalent in the flat Windows highlight.
+            v.task_hover = 0;
+            v.popup_hover = 0;
+        }
+        if header == "popup-v5" {
+            for color in &mut v.hover_rgb {
+                let hex = it.next()?;
+                if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return None;
+                }
+                *color = u32::from_str_radix(hex, 16).ok()?;
             }
         }
         it.next().is_none().then_some(v)
@@ -150,8 +137,10 @@ impl Style {
         if !self.popup_fill() {
             return 0;
         }
-        let a = Self::alpha(self.fill_opacity);
-        let rgb = self.rgb[2];
+        Self::pixel(self.rgb[2], self.fill_opacity)
+    }
+    fn pixel(rgb: u32, opacity: u8) -> u32 {
+        let a = Self::alpha(opacity);
         let channel = |v: u32| ((v & 255) * a + 127) / 255;
         a << 24 | channel(rgb >> 16) << 16 | channel(rgb >> 8) << 8 | channel(rgb)
     }
@@ -199,20 +188,25 @@ mod tests {
     #[test]
     fn hover_settings_are_independent() {
         let old = Style::parse("popup-v3 0 1 123456 1 9ADCCD 1 344451 65 32 4").unwrap();
-        assert_eq!((old.task_hover, old.popup_hover), (40, 55));
+        assert_eq!((old.task_hover, old.popup_hover), (0, 0));
+        assert_eq!(
+            Style::parse("popup-v4 0 1 123456 1 9ADCCD 1 344451 65 32 4 40 55"),
+            Some(old)
+        );
+        assert_eq!(Style::pixel(0xff8000, 50), 0x80804000);
+        assert!(Style::parse(&old.encode().replace("FFFFFF", "GGFFFF")).is_none());
         for n in 0..=100 {
             let s = Style {
                 task_hover: n,
                 popup_hover: 100 - n,
+                hover_rgb: [0x123456, 0xff0088],
                 ..old
             };
             assert_eq!(Style::parse(&s.encode()), Some(s));
-            let (a, b) = s.pack();
-            assert_eq!(Style::unpack(a, b), s);
             assert_eq!(old.config(), s.config());
             assert_eq!(old.popup_pixel(), s.popup_pixel());
         }
-        assert!(Style::parse(&old.encode().replace("40 55", "101 55")).is_none());
+        assert!(Style::parse(&old.encode().replace("0 0\nFFFFFF", "101 55\nFFFFFF")).is_none());
     }
     #[test]
     fn slider_values_round_trip() {
@@ -225,8 +219,6 @@ mod tests {
                 ..Style::default()
             };
             assert_eq!(Style::parse(&s.encode()), Some(s));
-            let (a, b) = s.pack();
-            assert_eq!(Style::unpack(a, b), s);
         }
     }
     #[test]
@@ -274,8 +266,6 @@ mod tests {
         s.popup_clear = true;
         assert!(!s.popup_fill() && s.on[1]);
         assert_eq!(s.config(), config);
-        let (a, b) = s.pack();
-        assert_eq!(Style::unpack(a, b), s);
         assert_eq!(Style::parse(&s.encode()), Some(s));
         s.popup_clear = false;
         assert!(s.popup_fill());
@@ -305,13 +295,9 @@ mod tests {
             assert!(s.clear() && s.config().contains("#00000000"));
             assert!(!s.on[0]);
             assert_eq!(s.has_tray(), mask != 0);
-            let (a, b) = s.pack();
-            assert_eq!(Style::unpack(a, b), s);
             let mut reloaded = Style::parse(&s.encode()).unwrap();
             reloaded.set_clear(false);
             assert_eq!(reloaded, original);
-            let (a, b) = reloaded.pack();
-            assert_eq!(Style::unpack(a, b), original);
             {
                 assert!(reloaded.config().contains("#146ACDFF"))
             }
@@ -332,7 +318,7 @@ mod tests {
     fn legacy_width_is_ignored() {
         let v = Style::parse("320 1 445566 1 778899 1 AABBCC").unwrap();
         assert_eq!(v.on, [true; 3]);
-        assert!(v.encode().starts_with("popup-v4"));
+        assert!(v.encode().starts_with("popup-v5"));
         assert_eq!(Style::parse(&v.encode()), Some(v));
     }
     #[test]
