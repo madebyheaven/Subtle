@@ -1,6 +1,12 @@
-# Subtle 0.13.3 · Windows 11 x64 preview
+# Subtle 0.13.4 · Windows 11 x64 preview
 
 On shorter displays the preview and styling controls scroll together. Run on startup, Reset style, Exit Subtle and Update remain visible. The popup also refreshes its highlight when it reopens under a stationary pointer.
+
+## Recovering the taskbar background
+
+Subtle waits for a stable, responding taskbar before launching TranslucentTB. The minimum wait is one second for manual launches and four seconds at sign-in. If Explorer is unavailable for a minute, another helper is running or the helper exits, settings stay accessible and show **Retry**. Changes are saved while the background is paused.
+
+If TranslucentTB reports **Failed to initialize XAML Diagnostics** with **0x800706BF**, dismiss the helper error. Finish any Explorer file transfers, open Task Manager with Ctrl+Shift+Esc, select Windows Explorer and choose Restart task. Once the taskbar returns, reopen Subtle settings from the tray and click **Retry**. If the error returns, check for conflicting taskbar customizers. Subtle does not restart Explorer or repeatedly launch a failing helper. The responsiveness check cannot guarantee that Explorer's diagnostics service is ready.
 
 ## Hover tint
 
@@ -70,7 +76,7 @@ The x64 build was cross-compiled and tested in Wine with a simulated popup, stat
 
 Subtle is written in Rust using windows-sys. G-Helper informed the portable tray workflow. The icon is a vector interpretation of the supplied Quiet Whisper Mark.
 
-The engine folder contains the unmodified files from TranslucentTB 2026.4 portable x64 by the TranslucentTB contributors, licensed under GPLv3. See engine/LICENSE.md. The companion Subtle-0.13.3-source.zip includes TranslucentTB-2026.4-source.zip with its corresponding upstream sources.
+The engine folder contains the unmodified files from TranslucentTB 2026.4 portable x64 by the TranslucentTB contributors, licensed under GPLv3. See engine/LICENSE.md. The companion Subtle-0.13.4-source.zip includes TranslucentTB-2026.4-source.zip with its corresponding upstream sources.
 
 - https://github.com/TranslucentTB/TranslucentTB/releases/tag/2026.4
 - https://github.com/TranslucentTB/TranslucentTB/tree/2026.4

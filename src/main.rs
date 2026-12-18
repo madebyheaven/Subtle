@@ -7,6 +7,8 @@ mod desktop;
 mod logon;
 #[cfg(any(windows, test))]
 mod mask;
+#[cfg(any(windows, test))]
+mod readiness;
 #[cfg(windows)]
 fn main() {
     unsafe { desktop::run() }

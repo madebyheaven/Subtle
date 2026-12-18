@@ -86,6 +86,7 @@ unsafe fn legacy_startup() -> bool {
 mod scheduler;
 use scheduler::{set_startup, startup};
 
+mod engine;
 mod hover;
 mod popup;
 use popup::{layer_proc, layout};
@@ -174,6 +175,9 @@ unsafe fn open() {
 unsafe extern "system" fn controller(h: Win, m: u32, a: usize, b: isize) -> isize {
     match m {
         OPEN => open(),
+        engine::STATUS => return engine::status(),
+        engine::RETRY => engine::start(false),
+        WM_TIMER if a == engine::TIMER => engine::poll(),
         WM_COPYDATA if b != 0 => {
             // Windows marshals both buffers for the duration of SendMessage.
             let data = &*(b as *const COPYDATASTRUCT);
@@ -253,7 +257,8 @@ unsafe extern "system" fn controller(h: Win, m: u32, a: usize, b: isize) -> isiz
             }
             return DefWindowProcW(h, m, a, b);
         }
-        WM_TIMER => {
+        WM_TIMER if a == 1 => {
+            engine::monitor();
             if STYLE.get().has_tray() {
                 layout()
             }
@@ -299,22 +304,6 @@ pub unsafe fn run() {
         }
         return;
     }
-    // A logon trigger can fire before Explorer creates the taskbar.
-    if silent {
-        for _ in 0..120 {
-            if !FindWindowW(w!("Shell_TrayWnd"), null()).is_null() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(500));
-        }
-        if !FindWindowW(CLASS, null()).is_null() {
-            return;
-        }
-    }
-    if !helper_window().is_null() {
-        warn("Exit the running copy of TranslucentTB before opening Subtle.");
-        return;
-    }
     let Ok(exe) = env::current_exe() else { return };
     if env::set_current_dir(exe.parent().unwrap()).is_err() {
         warn("Cannot access the Subtle folder.");
@@ -357,19 +346,7 @@ pub unsafe fn run() {
         return;
     }
     MAIN.set(h);
-    let Ok(temp) = crate::cleanup::prepare_cache(exe.parent().unwrap()) else {
-        warn("Cannot create a private temporary folder in engine. Check permissions and linked folders.");
-        return;
-    };
-    let Ok(mut child) = Command::new(exe.parent().unwrap().join("engine/TranslucentTB.exe"))
-        .current_dir("engine")
-        .env("TMP", &temp)
-        .env("TEMP", &temp)
-        .spawn()
-    else {
-        warn("Could not launch engine/TranslucentTB.exe. Extract the complete ZIP.");
-        return;
-    };
+    engine::start(silent);
     if !notify(NIM_ADD) {
         SetTimer(h, 2, 1000, None);
     }
@@ -383,14 +360,6 @@ pub unsafe fn run() {
     layout();
     let mut msg: MSG = zeroed();
     while GetMessageW(&mut msg, NIL, 0, 0) > 0 {
-        if msg.message == WM_TIMER
-            && msg.hwnd == h
-            && msg.wParam == 1
-            && matches!(child.try_wait(), Ok(Some(_)))
-        {
-            warn("The TranslucentTB helper closed. Check its Windows dependencies and close any other copy before starting Subtle again.");
-            break;
-        }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
@@ -403,19 +372,5 @@ pub unsafe fn run() {
     notify(NIM_DELETE);
     STYLE.set(Style::default());
     layout();
-    for _ in 0..200 {
-        if matches!(child.try_wait(), Ok(Some(_))) {
-            break;
-        }
-        let window = helper_window();
-        let mut pid = 0;
-        if !window.is_null() {
-            GetWindowThreadProcessId(window, &mut pid);
-            if pid == child.id() {
-                PostMessageW(window, WM_CLOSE, 0, 0);
-                break;
-            }
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
+    engine::stop();
 }

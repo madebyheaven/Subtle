@@ -1,3 +1,4 @@
+use super::engine;
 use super::{
     set_startup, startup, PostMessageW, SendMessageW, Style, Win, COPYDATASTRUCT, QUIT, STYLE_DATA,
     WM_COPYDATA,
@@ -247,13 +248,38 @@ impl App for Settings {
             }
             return;
         }
+        let status = unsafe { SendMessageW(self.owner, engine::STATUS, 0, 0) };
+        ui.request_repaint_after(std::time::Duration::from_millis(
+            if status == engine::WAITING { 300 } else { 1200 },
+        ));
         let prev = self.style;
         let s = &mut self.style;
         ui.column().fill().p(20).gap(11).children(|ui| {
             ui.title("Subtle");
             let compact = ui.window_size().1 < 687.;
             let mut controls = |ui: &mut Ui<'_>| {
-                preview(ui, *s);
+                if status==0{
+                    preview(ui, *s);
+                }else{
+                    ui.card().w_fill().h(134).gap(6).children(|ui|{
+                        if status==engine::WAITING {
+                            ui.heading("Connecting to the taskbar");
+                            ui.text("Waiting for Windows Explorer to respond. Your saved style will apply when connected.").muted().w_fill();
+                        }else{
+                            ui.heading("Taskbar background paused");
+                            ui.text(match status{
+                                engine::BUSY=>"Close the other TranslucentTB instance, then retry.",
+                                engine::MISSING=>"Check that the full engine folder is present and writable.",
+                                engine::TIMEOUT=>"Explorer did not respond. Restart Windows Explorer in Task Manager, then retry.",
+                                _=>"The helper stopped. Retry, or restart Windows Explorer in Task Manager first if you saw a XAML error.",
+                            }).muted().w_fill();
+                            if ui.button("Retry").primary().w(90).clicked(){
+                                unsafe{PostMessageW(self.owner,engine::RETRY,0,0);}
+                                ui.request_repaint();
+                            }
+                        }
+                    });
+                }
                 ui.card().w_fill().gap(4).children(|ui| {
                     ui.row().w_fill().children(|ui| {
                         ui.heading("Taskbar");
