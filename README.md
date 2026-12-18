@@ -1,4 +1,13 @@
-# Subtle 0.13 · Windows 11 x64 preview
+# Subtle 0.14 · Windows 10 and 11 x64 preview
+
+## Windows versions
+
+Use the same portable ZIP on both systems. Subtle checks the actual Windows build at launch.
+
+- **Windows 10 x64** requires version 1903 (build 18362) or later. Subtle uses Explorer's Win32 taskbar directly on primary and secondary displays. It reads the hidden icon toolbar dimensions and uses square corners. The bundled Windows 11 helper stays closed.
+- **Windows 11 x64** uses the bundled portable TranslucentTB helper and the existing XAML popup layout.
+
+The Windows 10 accent API is undocumented. If Windows refuses a change, Subtle retries the saved style and keeps the popup controls available. Explorer can briefly restore its own style before the next refresh. Exit Subtle to ask Explorer to restore its normal theme. Restart Explorer if the style persists.
 
 ## Hover tint
 
@@ -44,7 +53,7 @@ Exit Subtle closes the helper and removes the custom surfaces. If a crash leaves
 
 ## Compatibility and testing
 
-The settings window uses the supplied CPUI dev framework, with Inter fonts. A separate Subtle.exe --settings process runs only while settings are open, freeing its renderer and fonts on close. See licenses for acknowledgments. The Win32 tray icon and its system menu stay available. The separate TranslucentTB process handles the XAML taskbar through its Explorer integration. It uses the Windows packages Microsoft.VCLibs.140.00 x64 (14.0.33519.0 or later) and Microsoft.UI.Xaml.2.8 x64 (8.2501.31001.0 or later). If the helper reports a missing package, update the Microsoft Store frameworks. The application does not download prerequisites.
+The settings window uses the supplied CPUI dev framework, with Inter fonts. A separate Subtle.exe --settings process runs only while settings are open, freeing its renderer and fonts on close. See licenses for acknowledgments. The Win32 tray icon and its system menu stay available. On Windows 11 the separate TranslucentTB process handles the XAML taskbar through its Explorer integration. It uses the Windows packages Microsoft.VCLibs.140.00 x64 (14.0.33519.0 or later) and Microsoft.UI.Xaml.2.8 x64 (8.2501.31001.0 or later). If the helper reports a missing package, update the Microsoft Store frameworks. The application does not download prerequisites.
 
 Subtle reads Windows mode automatically and never changes it. The previous Windows dark mode switch has been removed. If you used it, your existing Windows selection stays in effect. Explorer supplies the native white clock and status icons in dark mode and dark icons in light mode. Subtle requests a repaint after theme and taskbar changes and Explorer restarts. To choose the Windows mode independently of app colors, use Settings → Personalization → Colors → Custom → Choose your default Windows mode.
 
@@ -52,13 +61,13 @@ Subtle retains the prepared popup layer and icon shapes in memory when Explorer 
 
 To identify icons, Subtle samples the visible popup area when building a mask. No screenshots are saved or sent. On first use, after layout changes or when Explorer replaces the popup, the Windows background may appear briefly. The fallback fill can follow the icons by a few milliseconds. Unreported icon changes can leave a stale mask. If an icon looks wrong, switch off Clear and Fill and reopen the popup before re-enabling the style. Clicks in transparent gaps may pass through.
 
-The x64 build was cross-compiled and tested in Wine with a simulated popup, status strip and stand-in helper. The simulation covered stroke placement, transparency, restoring the popup and changing themes. It cannot verify Windows foreground contrast or hover behavior. Actual Windows 11 26H2, Explorer integration, the live notification icon, logon launch and RAM use remain unverified. To assess idle use, close settings and check both Subtle and TranslucentTB in Task Manager. Try opening Start, maximizing a window and restarting Explorer to check restoration. Verify Exit returns the normal taskbar.
+The x64 build was cross-compiled and tested in Wine with a simulated popup, status strip and stand-in helper. Wine rejected the Windows 10 taskbar accent call. The simulation covered classic and XAML popup spacing, hover tint, stroke placement, transparency, restoring the popup and changing themes. It cannot verify Windows foreground contrast or hover behavior. Native Windows 10 and 11 (including 26H2), Explorer integration, the live notification icon, logon launch and RAM use remain unverified. To assess idle use, close settings and check Subtle and, on Windows 11, TranslucentTB in Task Manager. Try opening Start, maximizing a window and restarting Explorer to check restoration. Verify Exit returns the normal taskbar.
 
 ## Sources
 
 Subtle is written in Rust using windows-sys. G-Helper informed the portable tray workflow. The icon is a vector interpretation of the supplied Quiet Whisper Mark.
 
-The engine folder contains the unmodified files from TranslucentTB 2026.4 portable x64 by the TranslucentTB contributors, licensed under GPLv3. See engine/LICENSE.md. The companion Subtle-0.13-source.zip includes TranslucentTB-2026.4-source.zip with its corresponding upstream sources.
+The engine folder contains the unmodified files from TranslucentTB 2026.4 portable x64 by the TranslucentTB contributors, licensed under GPLv3. See engine/LICENSE.md. The companion Subtle-0.14-source.zip includes TranslucentTB-2026.4-source.zip with its corresponding upstream sources.
 
 - https://github.com/TranslucentTB/TranslucentTB/releases/tag/2026.4
 - https://github.com/TranslucentTB/TranslucentTB/tree/2026.4

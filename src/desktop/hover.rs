@@ -49,12 +49,12 @@ unsafe fn accessible(p: POINT, bar: RECT) -> Option<RECT> {
     for _ in 0..4 {
         let r = item.CurrentBoundingRectangle().ok()?;
         let (w, h) = (r.right - r.left, r.bottom - r.top);
-        let size = bar.bottom - bar.top;
+        let size = (bar.bottom - bar.top).min(bar.right - bar.left);
         if w >= size / 3
             && w <= size * 6
             && h >= size / 2
             && h <= size + 4
-            && w < bar.right - bar.left
+            && (w < bar.right - bar.left || h < bar.bottom - bar.top)
         {
             return Some(RECT {
                 left: r.left.max(bar.left),
@@ -63,7 +63,7 @@ unsafe fn accessible(p: POINT, bar: RECT) -> Option<RECT> {
                 bottom: r.bottom.min(bar.bottom),
             });
         }
-        if w >= bar.right - bar.left {
+        if w >= bar.right - bar.left && h >= bar.bottom - bar.top {
             break;
         }
         item = api.ControlViewWalker().ok()?.GetParentElement(&item).ok()?;
@@ -94,12 +94,13 @@ unsafe fn target(p: POINT, s: Style) -> Option<Target> {
             return None;
         }
         let mut r = zeroed();
-        let size = bar.bottom - bar.top;
+        let size = (bar.bottom - bar.top).min(bar.right - bar.left);
         // Legacy taskbar controls already expose their own HWND bounds.
         let bounds = if hit != owner
             && GetWindowRect(hit, &mut r) != 0
             && r.right - r.left <= size * 2
             && r.bottom - r.top >= size / 2
+            && r.bottom - r.top <= size + 4
         {
             r
         } else {
@@ -187,7 +188,11 @@ pub(super) unsafe fn tick() {
         }
         LAYER.set(layer);
     }
-    let radius = (h.min(w) / 9).max(2);
+    let radius = if classic::active() {
+        0
+    } else {
+        (h.min(w) / 9).max(2)
+    };
     let pixel = if level == 0 {
         // Clear and Fill hide Explorer's own button background.
         if bright(r) {

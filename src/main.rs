@@ -11,7 +11,7 @@ fn main() {
 }
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("Subtle requires Windows 11.")
+    eprintln!("Subtle requires Windows 10 or 11 (x64).")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -148,6 +148,13 @@ impl Style {
     fn clip_background(self) -> bool {
         self.popup_clear || (self.popup_fill() && self.fill_opacity < 100)
     }
+    fn classic_color(self) -> u32 {
+        if self.clear() || self.task_opacity == 0 {
+            return 0;
+        }
+        let rgb = self.rgb[0];
+        Self::alpha(self.task_opacity) << 24 | (rgb & 255) << 16 | rgb & 0xff00 | rgb >> 16
+    }
     // Only the taskbar controls may change the helper configuration.
     fn config(self) -> String {
         let color = if !self.clear() && self.task_opacity > 0 {
@@ -185,6 +192,18 @@ fn panel_inset(w: i32, h: i32, dpi: i32, xaml: bool, measured: Option<i32>) -> i
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn classic_taskbar_uses_abgr() {
+        let mut s = Style::default();
+        assert_eq!(s.classic_color(), 0);
+        s.set_clear(false);
+        s.rgb[0] = 0x123456;
+        assert_eq!(s.classic_color(), 0xff563412);
+        s.task_opacity = 50;
+        assert_eq!(s.classic_color(), 0x80563412);
+        s.task_opacity = 0;
+        assert_eq!(s.classic_color(), 0);
+    }
     #[test]
     fn hover_settings_are_independent() {
         let old = Style::parse("popup-v3 0 1 123456 1 9ADCCD 1 344451 65 32 4").unwrap();

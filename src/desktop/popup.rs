@@ -134,7 +134,11 @@ pub(super) unsafe fn sync_watchdog() {
 pub(super) unsafe fn check_visibility() {
     let mut h = LAST.get();
     if h.is_null() || IsWindow(h) == 0 {
-        h = FindWindowW(CLASSES[0], null());
+        h = CLASSES
+            .iter()
+            .map(|&c| FindWindowW(c, null()))
+            .find(|w| !w.is_null())
+            .unwrap_or(NIL);
         LAST.set(h);
         VISIBLE.set(false);
     }
@@ -259,11 +263,33 @@ impl Flyout {
         self.h -= 2 * pad;
         self
     }
+    unsafe fn grid(self) -> Option<crate::mask::Grid> {
+        let mut toolbar = None;
+        if !self.xaml {
+            let child = FindWindowExW(self.window, NIL, w!("ToolbarWindow32"), null());
+            let mut r = zeroed();
+            if !child.is_null() && GetWindowRect(child, &mut r) != 0 {
+                // TB_GETBUTTONSIZE returns two packed integers. No remote pointers.
+                let mut size = 0usize;
+                SendMessageTimeoutW(child, WM_USER + 58, 0, 0, SMTO_ABORTIFHUNG, 40, &mut size);
+                toolbar = Some((
+                    r.left - self.x,
+                    r.top - self.y,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    (size & 65535) as i32,
+                    ((size >> 16) & 65535) as i32,
+                ));
+            }
+        }
+        crate::mask::Grid::new(self.w, self.h, self.dpi, !self.xaml, toolbar)
+    }
     // Read one frame of the visible popup only. Never store screenshots.
     unsafe fn glyphs(self) -> Option<Vec<Run>> {
         if !(1..=2048).contains(&self.w) || !(1..=2048).contains(&self.h) {
             return None;
         }
+        let grid = self.grid()?;
         let src = GetDC(NIL);
         if src.is_null() {
             return None;
@@ -290,7 +316,7 @@ impl Flyout {
             {
                 let pixels =
                     std::slice::from_raw_parts(bits.cast::<u32>(), (self.w * self.h) as usize);
-                runs = crate::mask::foreground(pixels, self.w, self.h, self.dpi);
+                runs = crate::mask::foreground(pixels, self.w, self.dpi, grid);
             }
             SelectObject(dc, old);
             DeleteObject(bitmap);
@@ -384,7 +410,7 @@ unsafe fn draw(layer: Win, g: Flyout, runs: &[Run]) -> bool {
         let s = g.style;
         let fill = if runs.is_empty() { 0 } else { s.popup_pixel() };
         let line = i32::from(s.border_px);
-        let radius = g.px(8);
+        let radius = if g.xaml { g.px(8) } else { 0 };
         for y in 0..g.h {
             for x in 0..g.w {
                 let edge_x = x.min(g.w - 1 - x);
@@ -651,19 +677,11 @@ pub(super) unsafe fn hover_cell(p: POINT) -> Option<(Win, RECT)> {
         locate()?
     }
     .panel();
-    let step = g.px(40);
-    let cols = g.w / step;
-    let rows = g.h / step;
-    let x = p.x - g.x - (g.w - cols * step) / 2;
-    let y = p.y - g.y - (g.h - rows * step) / 2;
-    if !(0..cols * step).contains(&x) || !(0..rows * step).contains(&y) {
-        return None;
-    }
-    let left = (g.w - cols * step) / 2 + x / step * step;
-    let top = (g.h - rows * step) / 2 + y / step * step;
+    let grid = g.grid()?;
+    let (left, top) = grid.cell(p.x - g.x, p.y - g.y)?;
     let occupied = |runs: &[Run]| {
         runs.iter().any(|&(line, l, _)| {
-            (top..top + step).contains(&line) && (left..left + step).contains(&l)
+            (top..top + grid.dy).contains(&line) && (left..left + grid.dx).contains(&l)
         })
     };
     let found = MASK.with_borrow(|m| (!m.is_empty()).then(|| occupied(m)));
@@ -677,8 +695,8 @@ pub(super) unsafe fn hover_cell(p: POINT) -> Option<(Win, RECT)> {
         RECT {
             left,
             top,
-            right: left + step,
-            bottom: top + step,
+            right: left + grid.dx,
+            bottom: top + grid.dy,
         },
     ))
 }

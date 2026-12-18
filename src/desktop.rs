@@ -86,6 +86,7 @@ unsafe fn legacy_startup() -> bool {
 mod scheduler;
 use scheduler::{set_startup, startup};
 
+mod classic;
 mod hover;
 mod popup;
 use popup::{layer_proc, layout};
@@ -104,11 +105,17 @@ unsafe fn apply(s: Style) {
     if prev == s {
         return;
     }
-    if prev.config() != s.config() && fs::write(CONFIG, s.config()).is_err() {
-        warn("Could not update the taskbar. Check that the engine folder is writable.");
-        return;
-    }
     if prev.config() != s.config() {
+        let ok = if classic::active() {
+            classic::refresh(Some(s))
+        } else {
+            fs::write(CONFIG, s.config()).is_ok()
+        };
+        if !ok {
+            classic::refresh(Some(prev));
+            warn("Windows could not apply the taskbar style.");
+            return;
+        }
         SetTimer(MAIN.get(), 4, 650, None);
     }
     STYLE.set(s);
@@ -227,6 +234,7 @@ unsafe extern "system" fn controller(h: Win, m: u32, a: usize, b: isize) -> isiz
         }
         WM_TIMER if a == 4 => {
             KillTimer(h, 4);
+            classic::refresh(Some(STYLE.get()));
             refresh_status();
         }
         WM_TIMER if a == 3 => {
@@ -238,7 +246,7 @@ unsafe extern "system" fn controller(h: Win, m: u32, a: usize, b: isize) -> isiz
                 KillTimer(h, 2);
             }
         }
-        WM_THEMECHANGED | WM_DISPLAYCHANGE => {
+        WM_THEMECHANGED | WM_DISPLAYCHANGE | WM_DWMCOMPOSITIONCHANGED => {
             popup::invalidate();
             SetTimer(h, 4, 650, None);
             return DefWindowProcW(h, m, a, b);
@@ -251,7 +259,8 @@ unsafe extern "system" fn controller(h: Win, m: u32, a: usize, b: isize) -> isiz
             }
             return DefWindowProcW(h, m, a, b);
         }
-        WM_TIMER => {
+        WM_TIMER if a == 1 => {
+            classic::refresh(Some(STYLE.get()));
             if STYLE.get().has_tray() {
                 layout()
             }
@@ -308,6 +317,10 @@ pub unsafe fn run() {
             return;
         }
     }
+    if let Err(reason) = classic::init() {
+        warn(reason);
+        return;
+    }
     if !helper_window().is_null() {
         warn("Exit the running copy of TranslucentTB before opening Subtle.");
         return;
@@ -322,7 +335,7 @@ pub unsafe fn run() {
         .and_then(|t| Style::parse(&t))
         .unwrap_or_default();
     STYLE.set(s);
-    if fs::write(CONFIG, s.config()).is_err() {
+    if !classic::active() && fs::write(CONFIG, s.config()).is_err() {
         warn("Extract the entire ZIP to a writable folder. Keep engine next to Subtle.exe.");
         return;
     }
@@ -354,12 +367,20 @@ pub unsafe fn run() {
         return;
     }
     MAIN.set(h);
-    let Ok(mut child) = Command::new(exe.parent().unwrap().join("engine/TranslucentTB.exe"))
-        .current_dir("engine")
-        .spawn()
-    else {
-        warn("Could not launch engine/TranslucentTB.exe. Extract the complete ZIP.");
-        return;
+    let mut child = if classic::active() {
+        if !classic::refresh(Some(s)) && !silent {
+            warn("Windows could not apply the taskbar accent. Subtle will retry automatically. Hidden icon styling is still available.");
+        }
+        None
+    } else {
+        let Ok(child) = Command::new(exe.parent().unwrap().join("engine/TranslucentTB.exe"))
+            .current_dir("engine")
+            .spawn()
+        else {
+            warn("Could not launch engine/TranslucentTB.exe. Extract the complete ZIP.");
+            return;
+        };
+        Some(child)
     };
     if !notify(NIM_ADD) {
         SetTimer(h, 2, 1000, None);
@@ -377,7 +398,9 @@ pub unsafe fn run() {
         if msg.message == WM_TIMER
             && msg.hwnd == h
             && msg.wParam == 1
-            && matches!(child.try_wait(), Ok(Some(_)))
+            && child
+                .as_mut()
+                .is_some_and(|c| matches!(c.try_wait(), Ok(Some(_))))
         {
             warn("The TranslucentTB helper closed. Check its Windows dependencies and close any other copy before starting Subtle again.");
             break;
@@ -394,6 +417,10 @@ pub unsafe fn run() {
     notify(NIM_DELETE);
     STYLE.set(Style::default());
     layout();
+    let Some(mut child) = child else {
+        classic::refresh(None);
+        return;
+    };
     for _ in 0..200 {
         if matches!(child.try_wait(), Ok(Some(_))) {
             break;
