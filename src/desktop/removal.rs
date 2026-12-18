@@ -23,10 +23,15 @@ pub(super) struct Review {
 }
 impl Review {
     pub(super) fn scan() -> Result<Self, String> {
-        let exe = env::current_exe().map_err(|e| e.to_string())?;
+        let exe = app_exe().to_owned();
         let cache = env::temp_dir().join("TranslucentTB");
-        let files = Files::scan(&exe, &cache);
-        if !files.items.iter().any(|i| i.path == exe && !i.shared) {
+        let mut files = Files::scan(&exe, &cache);
+        let settings = env::current_exe().map_err(|e| e.to_string())?;
+        files.add_settings(settings.clone());
+        if ![&exe, &settings]
+            .into_iter()
+            .all(|path| files.items.iter().any(|i| &i.path == path && !i.shared))
+        {
             return Err(
                 "Cannot verify this executable. Check permissions and linked folders.".into(),
             );

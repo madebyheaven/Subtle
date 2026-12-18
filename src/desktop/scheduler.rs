@@ -45,7 +45,7 @@ unsafe fn update(change: Option<bool>) -> Result<Status> {
     let empty = VARIANT::default();
     service.Connect(&empty, &empty, &empty, &empty)?;
     let root = service.GetFolder(&BSTR::from("\\"))?;
-    let exe = env::current_exe().map_err(|_| Error::from_thread())?;
+    let exe = app_exe();
     let path = exe.to_string_lossy();
     if change == Some(true) {
         let xml = crate::logon::definition(&sid, &path, &exe.parent().unwrap().to_string_lossy());

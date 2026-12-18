@@ -2,14 +2,7 @@ use super::*;
 use crate::readiness::Gate;
 use std::time::Instant;
 
-pub(super) const STATUS: u32 = WM_APP + 5;
-pub(super) const RETRY: u32 = WM_APP + 6;
-pub(super) const TIMER: usize = 7;
-pub(super) const WAITING: isize = 1;
-pub(super) const OFFLINE: isize = 2;
-pub(super) const BUSY: isize = 3;
-pub(super) const MISSING: isize = 4;
-pub(super) const TIMEOUT: isize = 5;
+pub(super) use crate::protocol::engine::*;
 thread_local! {
     static STATE:Cell<isize>=const{Cell::new(OFFLINE)};
     static PROCESS:RefCell<Option<std::process::Child>>=const{RefCell::new(None)};
@@ -70,7 +63,7 @@ pub(super) unsafe fn poll() {
     STATE.set(MISSING);
     let Ok(exe) = env::current_exe() else { return };
     let root = exe.parent().unwrap();
-    let Ok(temp) = crate::cleanup::prepare_cache(root) else {
+    let Ok(temp) = crate::cache::prepare_cache(root) else {
         return;
     };
     if let Ok(child) = Command::new(root.join("engine/TranslucentTB.exe"))

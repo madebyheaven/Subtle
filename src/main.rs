@@ -1,12 +1,14 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
-#[cfg(any(test, windows))]
+#[cfg(test)]
 mod cleanup;
 #[cfg(windows)]
 mod desktop;
-#[cfg(any(windows, test))]
+#[cfg(test)]
 mod logon;
 #[cfg(any(windows, test))]
 mod mask;
+#[cfg(windows)]
+mod protocol;
 #[cfg(any(windows, test))]
 mod readiness;
 #[cfg(windows)]
@@ -18,167 +20,18 @@ fn main() {
     eprintln!("Subtle requires Windows 11.")
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Style {
-    on: [bool; 3], // taskbar, outline, fill
-    rgb: [u32; 3],
-    popup_clear: bool,
-    task_opacity: u8,
-    fill_opacity: u8,
-    border_px: u8,
-    task_hover: u8,
-    popup_hover: u8,
-    hover_rgb: [u32; 2],
-}
-impl Default for Style {
-    fn default() -> Self {
-        Self {
-            on: [false; 3],
-            popup_clear: false,
-            task_opacity: 100,
-            fill_opacity: 81,
-            border_px: 2,
-            task_hover: 0,
-            popup_hover: 0,
-            hover_rgb: [0xffffff; 2],
-            rgb: [0x20232d, 0x9adccd, 0x344451],
-        }
-    }
-}
-impl Style {
-    // Keep the old custom-background bit so existing settings migrate unchanged.
-    fn clear(self) -> bool {
-        !self.on[0]
-    }
-    fn set_clear(&mut self, clear: bool) {
-        self.on[0] = !clear
-    }
-    fn encode(self) -> String {
-        let mut s = format!("popup-v5 {}\n", self.popup_clear as u8);
-        for i in 0..3 {
-            s += &format!("{} {:06X}\n", self.on[i] as u8, self.rgb[i]);
-        }
-        s += &format!(
-            "{} {} {}\n",
-            self.task_opacity, self.fill_opacity, self.border_px
-        );
-        s += &format!("{} {}\n", self.task_hover, self.popup_hover);
-        s += &format!("{:06X} {:06X}\n", self.hover_rgb[0], self.hover_rgb[1]);
-        s
-    }
-    fn parse(s: &str) -> Option<Self> {
-        let mut it = s.split_whitespace();
-        // Versions 0.1 and 0.2 stored the obsolete strip width first.
-        let header = it.next()?;
-        let popup_clear = match header {
-            "popup-v2" | "popup-v3" | "popup-v4" | "popup-v5" => match it.next()? {
-                "0" => false,
-                "1" => true,
-                _ => return None,
-            },
-            "popup-v1" => false,
-            _ if header.parse::<u32>().ok()? <= 4096 => false,
-            _ => return None,
-        };
-        let mut v = Self {
-            popup_clear,
-            ..Self::default()
-        };
-        for i in 0..3 {
-            v.on[i] = match it.next()? {
-                "1" => true,
-                "0" => false,
-                _ => return None,
-            };
-            let hex = it.next()?;
-            if hex.len() != 6 {
-                return None;
-            }
-            v.rgb[i] = u32::from_str_radix(hex, 16).ok()?;
-        }
-        if matches!(header, "popup-v3" | "popup-v4" | "popup-v5") {
-            v.task_opacity = it.next()?.parse().ok()?;
-            v.fill_opacity = it.next()?.parse().ok()?;
-            v.border_px = it.next()?.parse().ok()?;
-            if v.task_opacity > 100 || v.fill_opacity > 100 || !(1..=8).contains(&v.border_px) {
-                return None;
-            }
-        }
-        if matches!(header, "popup-v4" | "popup-v5") {
-            v.task_hover = it.next()?.parse().ok()?;
-            v.popup_hover = it.next()?.parse().ok()?;
-            if v.task_hover > 100 || v.popup_hover > 100 {
-                return None;
-            }
-        }
-        if header == "popup-v4" {
-            // Glow strength has no equivalent in the flat Windows highlight.
-            v.task_hover = 0;
-            v.popup_hover = 0;
-        }
-        if header == "popup-v5" {
-            for color in &mut v.hover_rgb {
-                let hex = it.next()?;
-                if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
-                    return None;
-                }
-                *color = u32::from_str_radix(hex, 16).ok()?;
-            }
-        }
-        it.next().is_none().then_some(v)
-    }
-    fn has_tray(self) -> bool {
-        self.on[1] || self.on[2] || self.popup_clear
-    }
-    fn popup_fill(self) -> bool {
-        self.on[2] && !self.popup_clear
-    }
-    fn alpha(percent: u8) -> u32 {
-        (percent as u32 * 255 + 50) / 100
-    }
-    #[cfg(any(windows, test))]
-    fn popup_pixel(self) -> u32 {
-        if !self.popup_fill() {
-            return 0;
-        }
-        Self::pixel(self.rgb[2], self.fill_opacity)
-    }
-    fn pixel(rgb: u32, opacity: u8) -> u32 {
-        let a = Self::alpha(opacity);
-        let channel = |v: u32| ((v & 255) * a + 127) / 255;
-        a << 24 | channel(rgb >> 16) << 16 | channel(rgb >> 8) << 8 | channel(rgb)
-    }
-    #[cfg(windows)]
-    fn clip_background(self) -> bool {
-        self.popup_clear || (self.popup_fill() && self.fill_opacity < 100)
-    }
-    // Only the taskbar controls may change the helper configuration.
-    fn config(self) -> String {
-        let color = if !self.clear() && self.task_opacity > 0 {
-            self.rgb[0] << 8 | Self::alpha(self.task_opacity)
-        } else {
-            0
-        };
-        format!(
-            r##"{{
- "desktop_appearance": {{"accent":"clear","color":"#{color:08X}","show_line":false,"show_peek":true}},
- "task_view_opened_appearance": {{"enabled":false}},
- "hide_tray":true, "disable_saving":true, "use_xaml_context_menu":false
-}}"##
-        )
-    }
-}
-
-// CPUI sizes the client in logical pixels. The work area excludes the taskbar.
+#[cfg(test)]
+mod height;
+#[cfg(test)]
+use height::settings_height;
 #[cfg(any(windows, test))]
-fn settings_height(work_height: i32, dpi: u32) -> i32 {
-    if work_height <= 0 || dpi == 0 {
-        return 688;
-    }
-    let logical = i64::from(work_height) * 96 / i64::from(dpi);
-    (logical - 56).clamp(300, 688) as i32
-}
-
+#[allow(dead_code)]
+mod style;
+#[cfg(any(windows, test))]
+use style::Style;
+#[cfg(any(windows, test))]
+mod cache;
+#[cfg(any(windows, test))]
 // The XAML host includes the shadow. The visible panel is typically inset
 // by 12 DIPs. Prefer measured symmetric edges when UI Automation supplies them.
 fn panel_inset(w: i32, h: i32, dpi: i32, xaml: bool, measured: Option<i32>) -> i32 {

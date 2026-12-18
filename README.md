@@ -1,4 +1,4 @@
-# Subtle 0.13.4 · Windows 11 x64 preview
+# Subtle 0.13.5 · Windows 11 x64 preview
 
 On shorter displays the preview and styling controls scroll together. Run on startup, Reset style, Exit Subtle and Update remain visible. The popup also refreshes its highlight when it reopens under a stationary pointer.
 
@@ -62,7 +62,7 @@ Exit Subtle closes the helper and removes the custom surfaces. If a crash leaves
 
 ## Compatibility and testing
 
-The settings window uses the supplied CPUI dev framework, with Inter fonts. A separate Subtle.exe --settings process runs only while settings are open, freeing its renderer and fonts on close. See licenses for acknowledgments. The Win32 tray icon and its system menu stay available. The separate TranslucentTB process handles the XAML taskbar through its Explorer integration. It uses the Windows packages Microsoft.VCLibs.140.00 x64 (14.0.33519.0 or later) and Microsoft.UI.Xaml.2.8 x64 (8.2501.31001.0 or later). If the helper reports a missing package, update the Microsoft Store frameworks. The application does not download prerequisites.
+The settings window uses the supplied CPUI dev framework, with Inter fonts. The tray executable no longer links CPUI. It launches engine/SubtleSettings.exe on demand. Closing settings frees its renderer and fonts. When upgrading, exit Subtle and extract the entire ZIP over your existing installation to keep both programs together. See licenses for acknowledgments. The Win32 tray icon and its system menu stay available. The separate TranslucentTB process handles the XAML taskbar through its Explorer integration. It uses the Windows packages Microsoft.VCLibs.140.00 x64 (14.0.33519.0 or later) and Microsoft.UI.Xaml.2.8 x64 (8.2501.31001.0 or later). If the helper reports a missing package, update the Microsoft Store frameworks. The application does not download prerequisites.
 
 Subtle reads Windows mode automatically and never changes it. The previous Windows dark mode switch has been removed. If you used it, your existing Windows selection stays in effect. Explorer supplies the native white clock and status icons in dark mode and dark icons in light mode. Subtle requests a repaint after theme and taskbar changes and Explorer restarts. To choose the Windows mode independently of app colors, use Settings → Personalization → Colors → Custom → Choose your default Windows mode.
 
@@ -76,7 +76,7 @@ The x64 build was cross-compiled and tested in Wine with a simulated popup, stat
 
 Subtle is written in Rust using windows-sys. G-Helper informed the portable tray workflow. The icon is a vector interpretation of the supplied Quiet Whisper Mark.
 
-The engine folder contains the unmodified files from TranslucentTB 2026.4 portable x64 by the TranslucentTB contributors, licensed under GPLv3. See engine/LICENSE.md. The companion Subtle-0.13.4-source.zip includes TranslucentTB-2026.4-source.zip with its corresponding upstream sources.
+The engine folder contains the unmodified files from TranslucentTB 2026.4 portable x64 by the TranslucentTB contributors, licensed under GPLv3. See engine/LICENSE.md. The companion Subtle-0.13.5-source.zip includes TranslucentTB-2026.4-source.zip with its corresponding upstream sources.
 
 - https://github.com/TranslucentTB/TranslucentTB/releases/tag/2026.4
 - https://github.com/TranslucentTB/TranslucentTB/tree/2026.4
@@ -84,4 +84,4 @@ The engine folder contains the unmodified files from TranslucentTB 2026.4 portab
 
 ## Rebuild from the source package
 
-Use Rust stable with the Windows x64 MSVC target in an x64 Visual Studio developer shell with Windows SDK rc.exe on PATH. Run cargo test, then cargo build --release --locked. Copy target/release/subtle.exe beside the engine folder. For the tested Linux cross-build, install Rust 1.90 and the x86_64-pc-windows-gnu target plus MinGW-w64 gcc and windres. Run cargo build --release --locked --target x86_64-pc-windows-gnu. The executable is in target/x86_64-pc-windows-gnu/release.
+Use Rust stable with the Windows x64 MSVC target in an x64 Visual Studio developer shell with Windows SDK rc.exe on PATH. Run cargo test, then cargo build --release --locked. Copy target/release/subtle.exe beside the engine folder. For the tested Linux cross-build, install Rust 1.90 and the x86_64-pc-windows-gnu target plus MinGW-w64 gcc and windres. Run cargo build --release --locked --target x86_64-pc-windows-gnu. The cross-build outputs are in target/x86_64-pc-windows-gnu/release. For either build, place subtle.exe at Subtle.exe in the portable folder and SubtleSettings.exe at engine/SubtleSettings.exe.

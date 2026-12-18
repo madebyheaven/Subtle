@@ -3,7 +3,6 @@ use std::{
     cell::{Cell, RefCell},
     env, fs,
     mem::{size_of, zeroed},
-    os::windows::ffi::OsStrExt,
     process::Command,
     ptr::{null, null_mut},
 };
@@ -12,19 +11,12 @@ use windows_sys::{
     Win32::{
         Foundation::*,
         Graphics::Gdi::*,
-        System::{LibraryLoader::GetModuleHandleW, Registry::*},
+        System::LibraryLoader::GetModuleHandleW,
         UI::{HiDpi::GetDpiForWindow, Shell::*, WindowsAndMessaging::*},
     },
 };
 
-type Win = HWND;
-const NIL: Win = null_mut();
-const CLASS: *const u16 = w!("Subtle.Control.1");
-const OPEN: u32 = WM_APP + 1;
-const ICON: u32 = WM_APP + 2;
-use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
-const STYLE_DATA: usize = 0x53554235;
-const QUIT: u32 = WM_APP + 3;
+use crate::protocol::*;
 thread_local! {
  static STYLE:Cell<Style>=Cell::new(Style::default());
  static MAIN:Cell<Win>=const{Cell::new(NIL)};
@@ -61,31 +53,6 @@ unsafe fn notify(action: u32) -> bool {
     }
     Shell_NotifyIconW(action, &n) != 0
 }
-const RUN: *const u16 = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-fn startup_value() -> Vec<u16> {
-    let mut v = vec![34];
-    v.extend(env::current_exe().unwrap().as_os_str().encode_wide());
-    v.extend(wide("\" --tray"));
-    v
-}
-unsafe fn legacy_startup() -> bool {
-    let expected = startup_value();
-    let mut actual = vec![0u16; expected.len()];
-    let mut size = (actual.len() * 2) as u32;
-    RegGetValueW(
-        HKEY_CURRENT_USER,
-        RUN,
-        w!("Subtle"),
-        RRF_RT_REG_SZ,
-        null_mut(),
-        actual.as_mut_ptr().cast(),
-        &mut size,
-    ) == 0
-        && actual == expected
-}
-mod scheduler;
-use scheduler::{set_startup, startup};
-
 mod engine;
 mod hover;
 mod popup;
@@ -113,15 +80,18 @@ unsafe fn apply(s: Style) {
         SetTimer(MAIN.get(), 4, 650, None);
     }
     STYLE.set(s);
-    hover::reset();
+    if prev.task_hover > 0 && s.task_hover == 0 {
+        hover::stop();
+    } else {
+        hover::reset();
+    }
     popup::sync_watchdog();
     if fs::write("Subtle.ini", s.encode()).is_err() {
         warn("Could not save Subtle.ini. Extract the folder to a writable location.")
     }
     layout();
 }
-mod removal;
-mod settings;
+
 // Drop the entire CPUI event loop and all font/render caches when settings close.
 unsafe fn settings_window() -> Win {
     let pid = UI.with_borrow_mut(|slot| {
@@ -162,14 +132,11 @@ unsafe fn open() {
     }) {
         return;
     }
-    match Command::new(env::current_exe().unwrap())
-        .arg("--settings")
-        .spawn()
-    {
+    match Command::new(env::current_exe().unwrap().parent().unwrap().join(SETTINGS)).spawn() {
         Ok(child) => UI.with(|slot| {
             slot.replace(Some(child));
         }),
-        Err(_) => warn("Could not open Subtle settings."),
+        Err(_) => warn("Could not open engine/SubtleSettings.exe. Extract the full ZIP."),
     }
 }
 unsafe extern "system" fn controller(h: Win, m: u32, a: usize, b: isize) -> isize {
@@ -258,6 +225,14 @@ unsafe extern "system" fn controller(h: Win, m: u32, a: usize, b: isize) -> isiz
             return DefWindowProcW(h, m, a, b);
         }
         WM_TIMER if a == 1 => {
+            UI.with_borrow_mut(|slot| {
+                if slot
+                    .as_mut()
+                    .is_some_and(|child| matches!(child.try_wait(), Ok(Some(_))))
+                {
+                    *slot = None;
+                }
+            });
             engine::monitor();
             if STYLE.get().has_tray() {
                 layout()
@@ -283,21 +258,6 @@ unsafe fn helper_window() -> Win {
 pub unsafe fn run() {
     let silent = env::args_os().any(|s| s == "--tray");
     let prev = FindWindowW(CLASS, null());
-    if env::args_os().any(|v| v == "--settings") && !prev.is_null() {
-        let s = fs::read_to_string("Subtle.ini")
-            .ok()
-            .and_then(|t| Style::parse(&t))
-            .unwrap_or_default();
-        let mut enabled = scheduler::scheduled();
-        if legacy_startup() && !enabled && MessageBoxW(NIL, w!("Switch your previous Run on startup entry to Windows Task Scheduler? Choose No to keep the old entry unchanged."), w!("Subtle startup"), MB_YESNO | MB_ICONQUESTION) == IDYES {
-            set_startup(true);
-            enabled = startup();
-        }
-        if let Err(e) = settings::show(prev, s, enabled || legacy_startup()) {
-            warn(&format!("CPUI could not open settings. {e}"))
-        }
-        return;
-    }
     if !prev.is_null() {
         if !silent {
             PostMessageW(prev, OPEN, 0, 0);

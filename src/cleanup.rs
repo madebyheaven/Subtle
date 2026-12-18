@@ -16,35 +16,9 @@ pub struct Files {
     pub keep: Vec<String>,
     pub dirs: Vec<(PathBuf, bool)>,
 }
-fn plain(m: &fs::Metadata) -> bool {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if m.file_attributes() & 0x400 != 0 {
-            return false;
-        }
-    }
-    !m.is_symlink()
-}
-pub fn safe(path: &Path) -> bool {
-    path.ancestors()
-        .all(|p| fs::symlink_metadata(p).is_ok_and(|m| plain(&m)))
-}
-pub fn prepare_cache(root: &Path) -> io::Result<PathBuf> {
-    let tmp = root.join("engine").join("SubtleTemp");
-    for d in [&tmp, &tmp.join("TranslucentTB")] {
-        if !safe(d.parent().unwrap()) {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-        if !d.try_exists()? {
-            fs::create_dir(d)?;
-        }
-        if !safe(d) || !d.is_dir() {
-            return Err(io::ErrorKind::PermissionDenied.into());
-        }
-    }
-    Ok(tmp)
-}
+#[cfg(test)]
+use crate::cache::prepare_cache;
+use crate::cache::safe;
 impl Files {
     fn add(&mut self, path: PathBuf, expected: Option<&str>, shared: bool) {
         if let Err(e) = fs::symlink_metadata(&path) {
@@ -107,6 +81,9 @@ impl Files {
             Err(e) => self.keep.push(format!("{} ({e})", path.display())),
         }
         self.directory(path, shared);
+    }
+    pub fn add_settings(&mut self, exe: PathBuf) {
+        self.add(exe, None, false);
     }
     pub fn scan(exe: &Path, legacy: &Path) -> Self {
         let root = exe.parent().unwrap();
@@ -194,6 +171,16 @@ mod tests {
         assert_eq!(f.items.iter().filter(|i| i.shared).count(), 1);
         assert_eq!(f.keep.len(), 1);
         assert!(f.items.iter().any(|i| i.path == exe && i.hash.len() == 64));
+        let settings = root.join("engine/SubtleSettings.exe");
+        fs::write(&settings, "settings").unwrap();
+        let mut review = Files::scan(&exe, &legacy);
+        review.add_settings(settings.clone());
+        for binary in [settings, exe.clone()] {
+            assert!(review
+                .items
+                .iter()
+                .any(|i| i.path == binary && !i.shared && i.hash.len() == 64));
+        }
         assert!(f.dirs.contains(&(root.clone(), false)));
         #[cfg(unix)]
         {
